@@ -118,8 +118,9 @@ ending contracts explicitly — all inherited behavior of the Laravel original, 
 34. Everything audited: creation, status change, payment, parameter/rate changes — actor,
     action, entity, ids, old/new values. Audit log is append-only at the database level
     (triggers), read-only endpoint, no write endpoint. No secret ever appears in it.
-35. The data is backed up daily, and restoring must not depend on the app's own container —
-    a backup that evaporates when the server restarts is not a backup.
+35. The app backs the data up daily by itself (02:00 Asia/Jakarta, the quietest hour,
+    inherited from the Laravel original) — and not onto a disk that evaporates on restart,
+    which was the old version's flaw.
 36. One kos per installation (multi-kos rejected): each screen, permission and test stays single.
 37. Public endpoints know nothing: kos name via `/identitas-kos` (name on the door is not a
     secret), health check. Everything else requires a token.
