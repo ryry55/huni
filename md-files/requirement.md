@@ -8,8 +8,9 @@ already shipped there and must reach parity in the Rust rewrite. The owner may e
 add, or drop points at any time; each change flows into the specs and a `task.md`.
 
 This revision (1 Dec 2026) closes the gaps found in review: manager proposals, payment
-verification, online payment, contracts starting by themselves, backups, and per-account
-notification channels — all inherited behavior of the Laravel original, now written down.
+verification, online payment, contracts starting by themselves, backups, per-account
+notification channels, pay-into accounts in the tenant portal, the setup checklist, and
+ending contracts explicitly — all inherited behavior of the Laravel original, now written down.
 
 ## 1. Two roles, one kos
 
@@ -28,7 +29,8 @@ notification channels — all inherited behavior of the Laravel original, now wr
 5. Rooms: number (unique), type, occupancy status, notes.
 6. Tenants: name, unique email, phone. Email is required — every tenant must be able to log in.
 7. Contracts: room ↔ tenant, move-in date, move-out date (nullable), status (active/finished).
-   One active contract per room. Rate shown on the contract is informational; the source of
+   One active contract per room. Ending a contract is owner/manager work, never the tenant's.
+   Rate shown on the contract is informational; the source of
    truth for billing is the rate history.
 8. Rate history per room (`tarif_sewa`): value + effective-from date. Never edited or deleted —
    a correction is a new row. The rate used for a period is the latest row effective at or before
@@ -92,7 +94,8 @@ notification channels — all inherited behavior of the Laravel original, now wr
 
 ## 5. Tenant portal & notifications
 
-27. Tenant portal: own invoices with running penalty, own payment history, house rules, room
+27. Tenant portal: own invoices with running penalty, own payment history, the active accounts
+    to pay into (bank/QRIS, with the QRIS image), house rules, room
     facilities, shared wifi credentials, damage reports with photos (JPG/PNG/WEBP ≤ 5 MB,
     ≤ 3 photos, stored in DB not files, visible only to reporter and owner/managers).
 28. Damage reports flip the room to `perbaikan` (repair); repairing rooms still get billed in
@@ -120,3 +123,5 @@ notification channels — all inherited behavior of the Laravel original, now wr
 36. One kos per installation (multi-kos rejected): each screen, permission and test stays single.
 37. Public endpoints know nothing: kos name via `/identitas-kos` (name on the door is not a
     secret), health check. Everything else requires a token.
+38. Until setup is complete, the app tells the owner what is still missing and which comes
+    first — a checklist, not one rejection at a time.
