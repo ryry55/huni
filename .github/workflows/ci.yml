@@ -1,0 +1,116 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  api:
+    name: API (fmt, clippy, test)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: huni_test
+          POSTGRES_USER: huni
+          POSTGRES_PASSWORD: huni
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U huni"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgres://huni:huni@localhost:5432/huni_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: api
+      - name: Load baseline schema
+        run: psql "$DATABASE_URL" -f api/migrations/0001_baseline.sql
+      - name: rustfmt
+        run: cargo fmt --all -- --check
+        working-directory: api
+      - name: clippy
+        run: cargo clippy --all-targets -- -D warnings
+        working-directory: api
+      - name: test
+        run: cargo test
+        working-directory: api
+
+  web:
+    name: Web (eslint, vitest, build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npm run lint
+        working-directory: web
+      - run: npm run test -- --run
+        if: ${{ hashFiles('web/**/*test*') != '' }}
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+
+  security:
+    name: Semgrep
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep
+    steps:
+      - uses: actions/checkout@v4
+      - run: semgrep scan --config auto --error
+
+  e2e:
+    name: E2E (login scripts)
+    runs-on: ubuntu-latest
+    needs: [api]
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: huni_test
+          POSTGRES_USER: huni
+          POSTGRES_PASSWORD: huni
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U huni"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgres://huni:huni@localhost:5432/huni_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: api
+      - name: Load baseline schema + seed
+        run: psql "$DATABASE_URL" -f api/migrations/0001_baseline.sql && psql "$DATABASE_URL" -f tests-e2e/seed.sql
+      - name: Build and run API
+        run: |
+          cargo build --release
+          PORT=8080 DATABASE_URL="$DATABASE_URL" ./target/release/huni-api &
+          sleep 5
+          curl -sf http://localhost:8080/api/health
+        working-directory: api
+      - name: Run login E2E scripts
+        run: |
+          for f in tests-e2e/e2e-t27.mjs tests-e2e/uji-tiga-peran.mjs; do
+            [ -f "$f" ] && node "$f"
+          done
+        env:
+          APP_URL: http://localhost:8080

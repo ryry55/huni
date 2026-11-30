@@ -1,0 +1,992 @@
+/* --- Token ---------------------------------------------------------------
+ *
+ * Dunia: buku besar tanpa warna. Kerangka aplikasi sepenuhnya tinta dan abu;
+ * warna hanya muncul di dua tempat — satu biru untuk data utama sebuah layar,
+ * dan hijau/merah kecil di tempat uang berubah keadaan.
+ *
+ * Dunia ini hanya boleh menyumbang EMPAT hal (batas mode Operate): rupa
+ * huruf, palet, densitas, dan satu gerakan khas. Ia tidak boleh menyumbang
+ * tata letak, model navigasi, atau bentuk kendali — tabel tetap tabel, sidebar
+ * tetap sidebar, tombol tetap tombol.
+ *
+ * Skala tipografi: 12/13/14/18/24. Judul halaman 24px, teks 14px. Angka uang
+ * memakai Geist Mono supaya kolom nominal rata seperti buku besar.
+ */
+@font-face {
+  font-family: "Geist";
+  src: url("/font/geist.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("/font/geist-mono.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  /* Bidang dan tinta */
+  --bg: #f8f8f8;
+  --permukaan: #ffffff;
+  --permukaan-turun: #f2f2f2;
+  --aktif: #ececec;
+  --hover: #fafafa;
+  --garis: #e6e6e6;
+  --garis-lemah: #f0f0f0;
+  --kendali: #d4d4d4;
+  --teks: #0a0a0a;
+  --teks-lemah: #6b6b6b;
+
+  /* Aksen: satu tindakan utama per layar. Kerangka tidak berwarna. */
+  --aksen: #141414;
+  --aksen-lemah: #ececec;
+  --aksen-tua: #2a2a2a;
+
+  /* Warna keadaan: membawa arti, bukan hiasan */
+  --sukses: #2e7d32;
+  --sukses-lemah: #dcfae5;
+  --bahaya: #c4242a;
+  --bahaya-lemah: #ffedea;
+  --peredam: #92400e;
+  --peredam-lemah: #fffbeb;
+
+  /* Satu-satunya warna data: bilah kemajuan di ringkasan tagihan. */
+  --grafik: #1d5fbf;
+
+  /* Bentuk: sudut 8px untuk panel, 6px untuk kendali. */
+  --radius: 8px;
+  --radius-kecil: 6px;
+  --baris: 44px;
+  --kendali-tinggi: 36px;
+
+  --rupa: "Geist", "Inter", ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", sans-serif;
+  --mono: "Geist Mono", ui-monospace, "Cascadia Mono", monospace;
+
+  /* Hanya untuk lapisan yang benar-benar mengambang (panel lonceng). */
+  --bayang: 0 8px 24px rgba(10, 10, 10, 0.12);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--rupa);
+  background: var(--bg);
+  color: var(--teks);
+  font-size: 14px;
+  line-height: 20px;
+  -webkit-font-smoothing: antialiased;
+  /* Angka uang harus sejajar kolomnya di seluruh aplikasi. Satu aturan di akar
+     lebih baik daripada diingat di 20 tabel. */
+  font-variant-numeric: tabular-nums;
+  /* Peramban menyumbang bagian yang tidak kita gambar, dan bagian itu ikut
+     menentukan apakah halaman terasa dirancang atau dirakit. */
+  accent-color: var(--aksen);
+}
+
+::selection {
+  color: #fff;
+  background: var(--aksen);
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  line-height: 1.2;
+  /* Tracking negatif hanya boleh sampai -0,04em; lebih dari itu huruf
+     mulai bertabrakan di ukuran kecil. */
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: 24px;
+  font-weight: 600;
+}
+
+h2 {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+h3 {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+p {
+  margin: 0;
+}
+
+label {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--teks-lemah);
+  margin-bottom: 6px;
+}
+
+input,
+select,
+textarea {
+  width: 100%;
+  padding: 0 11px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--teks);
+  background: var(--permukaan);
+  border: 1px solid var(--kendali);
+  border-radius: var(--radius-kecil);
+  outline: none;
+  transition: border-color 150ms ease;
+}
+
+input,
+select {
+  height: var(--kendali-tinggi);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--teks-lemah);
+}
+
+select {
+  appearance: none;
+  padding-right: 30px;
+  /* Panah digambar sendiri: panah bawaan berbeda-beda antar peramban dan
+     membuat tinggi select tidak seragam dengan input di sebelahnya. */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5l5-5' fill='none' stroke='%236b6b6b' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 11px center;
+  cursor: pointer;
+}
+
+textarea {
+  padding: 9px 11px;
+  min-height: 76px;
+  resize: vertical;
+}
+
+/* Unggah berkas (foto laporan kerusakan, gambar QRIS). Kotaknya sudah memakai
+ * aturan `input` di atas, tetapi bagian dalamnya digambar peramban sendiri:
+ * tombol abu-abu dengan label bahasa peramban, satu-satunya kendali di layar
+ * yang tidak memakai bahasa tombol aplikasi. Yang bisa ditata hanya tombol
+ * dalamnya, dan itu cukup untuk membuatnya satu keluarga dengan kendali lain. */
+input[type='file'] {
+  padding: 5px 8px;
+  cursor: pointer;
+}
+
+input[type='file']::file-selector-button {
+  height: 26px;
+  margin-right: 10px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--teks);
+  background: var(--permukaan-turun);
+  border: 1px solid var(--kendali);
+  border-radius: var(--radius-kecil);
+  cursor: pointer;
+}
+
+input[type='file']::file-selector-button:hover {
+  background: var(--aktif);
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  border-color: var(--teks);
+  box-shadow: 0 0 0 1px var(--teks);
+}
+
+input[aria-invalid="true"],
+select[aria-invalid="true"],
+textarea[aria-invalid="true"] {
+  border-color: var(--bahaya);
+}
+
+input:disabled,
+select:disabled,
+textarea:disabled {
+  color: var(--teks-lemah);
+  background: var(--permukaan-turun);
+  cursor: not-allowed;
+}
+
+/* Tombol.
+ *
+ * Tombol tanpa kelas = TINDAKAN UTAMA: satu per layar, isian tinta penuh.
+ * Tombol `.halus` = tindakan sekunder: bergaris, latar permukaan. `.bahaya`
+ * untuk yang membatalkan, menghapus, atau menolak.
+ *
+ * Versi lama memberi SEMUA tombol isian biru penuh. Akibatnya "Tambah kamar",
+ * "Terbitkan tagihan", "Ekspor CSV", dan "Atur tarif" berbobot sama di mata
+ * pemakainya — padahal hanya satu di antaranya tindakan utama.
+ */
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: var(--kendali-tinggi);
+  padding: 7px 13px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  color: #fff;
+  background: var(--aksen);
+  border: 1px solid var(--aksen);
+  border-radius: var(--radius-kecil);
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+button:hover:not(:disabled) {
+  background: var(--aksen-tua);
+  border-color: var(--aksen-tua);
+}
+
+button:focus-visible {
+  outline: 2px solid var(--teks);
+  outline-offset: 2px;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+button.halus {
+  color: var(--teks);
+  background: var(--permukaan);
+  border-color: var(--kendali);
+}
+
+button.halus:hover:not(:disabled) {
+  background: var(--permukaan-turun);
+  border-color: var(--teks-lemah);
+  color: var(--teks);
+}
+
+/* Tombol bahaya: membatalkan, menghapus, menolak. */
+button.bahaya {
+  color: #fff;
+  background: var(--bahaya);
+  border-color: var(--bahaya);
+}
+
+button.bahaya:hover:not(:disabled) {
+  background: #a01d22;
+  border-color: #a01d22;
+}
+
+button.mungil {
+  min-height: 28px;
+  padding: 3px 9px;
+  font-size: 12px;
+}
+
+/* Tautan yang harus terlihat seperti tombol.
+ *
+ * Navigasi antar-halaman memakai `<RouterLink>`, bukan `<button>` yang
+ * memanggil router: tautan asli bisa dibuka di tab baru, punya alamat, dan
+ * terbaca pembaca layar sebagai navigasi. Yang dipinjam di sini hanya
+ * tampilannya.
+ */
+.tombol-tautan {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--kendali-tinggi);
+  padding: 7px 13px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  color: #fff;
+  background: var(--aksen);
+  border: 1px solid var(--aksen);
+  border-radius: var(--radius-kecil);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.tombol-tautan:hover {
+  background: var(--aksen-tua);
+  border-color: var(--aksen-tua);
+}
+
+/* Varian sekunder dari .tombol-tautan — dipakai saat sebuah tautan berdiri
+   di sebelah tombol utama dan tidak boleh bersaing dengannya. */
+.tombol-tautan.halus {
+  color: var(--teks);
+  background: var(--permukaan);
+  border-color: var(--kendali);
+}
+
+.tombol-tautan.halus:hover {
+  background: var(--permukaan-turun);
+  border-color: var(--teks-lemah);
+}
+
+/* Tautan tindakan sekunder: teks tanpa bingkai.
+ *
+ * Dipakai saat sebuah tautan berdiri di samping atau di bawah tindakan utama
+ * dan TIDAK boleh tampil sebagai tombol kedua.
+ */
+.tautan-teks {
+  font-size: 13px;
+  color: var(--teks-lemah);
+  text-decoration: none;
+}
+
+.tautan-teks:hover {
+  color: var(--teks);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Tautan biasa di dalam teks. */
+a {
+  color: inherit;
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: var(--kendali);
+  text-underline-offset: 3px;
+}
+
+a:hover {
+  text-decoration-color: currentColor;
+}
+
+.kartu {
+  background: var(--permukaan);
+  border: 1px solid var(--garis);
+  border-radius: var(--radius);
+}
+
+.pesan-galat {
+  padding: 10px 12px;
+  font-size: 13px;
+  color: #831c1e;
+  background: var(--bahaya-lemah);
+  border: 1px solid #f7c9c5;
+  border-radius: var(--radius-kecil);
+}
+
+.pesan-sukses {
+  padding: 10px 12px;
+  font-size: 13px;
+  color: #04250e;
+  background: var(--sukses-lemah);
+  border: 1px solid #b9e8c8;
+  border-radius: var(--radius-kecil);
+}
+
+/* Untuk keadaan yang bukan keberhasilan dan bukan kesalahan: "tidak ada yang
+   perlu dikerjakan". Mewarnainya merah membuat pemilik mengira ada yang rusak. */
+.pesan-netral {
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--teks-lemah);
+  background: var(--permukaan-turun);
+  border: 1px solid var(--garis);
+  border-radius: var(--radius-kecil);
+}
+
+/* Tombol bayar daring (T22). */
+.aksi-bayar-daring {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--garis-lemah);
+}
+
+.aksi-bayar-daring p {
+  margin: 6px 0 0;
+}
+
+.lemah {
+  color: var(--teks-lemah);
+}
+
+.mungil {
+  font-size: 12px;
+}
+
+/* --- Tata letak halaman ------------------------------------------------
+ *
+ * Sebelumnya `.halaman`, `.kepala`, `.panel`, `.panel-kepala`, dan `.aksi`
+ * ditulis ulang di blok <style scoped> hampir setiap view. Lima definisi
+ * `.kepala` yang isinya identik berarti satu perubahan tata letak harus
+ * disalin ke lima berkas — dan cepat atau lambat satu terlewat.
+ *
+ * Semua kelas di sini GLOBAL, jadi jangan bergantung pada <style scoped> di
+ * view mana pun untuk kelas dengan nama ini. Gaya yang benar-benar khas satu
+ * halaman tetap tinggal di view-nya.
+ *
+ * Kelas ini juga dipakai E2E (`nav a`, `.tabel`, `.lencana-status`,
+ * `.aksi-kepala`). Mengganti namanya akan mematahkan skrip uji.
+ */
+
+.halaman {
+  display: grid;
+  gap: 16px;
+  /* `minmax(0, 1fr)`, bukan `1fr` saja. `1fr` berarti `minmax(auto, 1fr)`,
+     dan `auto` sebagai minimum mengambil lebar min-content: tabel atau kepala
+     halaman yang tidak bisa menyusut memaksa kolom ini lebih lebar daripada
+     layar, lalu seluruh halaman bergulir mendatar di ponsel. `minmax(0, ...)`
+     mengizinkan kolom menyusut dan menyerahkan luberannya ke `.tabel-bungkus`
+     yang memang punya `overflow-x: auto`.
+
+     Lebar baca. Halaman yang butuh lebih lebar (tabel tagihan punya 11 kolom)
+     menimpanya lewat kelas tambahan, bukan dengan mendefinisikan ulang. */
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 1100px;
+  margin-inline: auto;
+}
+
+/* Halaman dengan tabel lebar.
+ *
+ * `max-width` di sini bukan 1080px lagi. Terukur pada viewport 1440px: isi
+ * tabel tagihan 1104px sementara bungkusnya hanya 1078px, sehingga tombol
+ * "Rincian" di kolom paling kanan terpotong 26px — dan itu terjadi juga pada
+ * 1920px, karena batasnya memang tetap 1080. Lebar mengikuti ruang yang ada
+ * (sidebar 244px + padding 56px), bukan angka tetap.
+ */
+.halaman-lebar {
+  max-width: 1240px;
+}
+
+.halaman-penuh {
+  max-width: none;
+}
+
+/* Bila tabel masih lebih lebar daripada bungkusnya, batang gulir mendatar
+   diberi gaya milik palet ini — batang gulir bawaan peramban adalah bagian
+   yang paling sering terlewat, dan bagian itulah yang membuat halaman terasa
+   dirakit, bukan dirancang. */
+.tabel-bungkus::-webkit-scrollbar {
+  height: 9px;
+}
+
+.tabel-bungkus::-webkit-scrollbar-track {
+  background: var(--permukaan-turun);
+  border-radius: 999px;
+}
+
+.tabel-bungkus::-webkit-scrollbar-thumb {
+  background: var(--garis);
+  border-radius: 999px;
+}
+
+.tabel-bungkus::-webkit-scrollbar-thumb:hover {
+  background: var(--teks-lemah);
+}
+
+.kepala {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  /* `wrap` wajib. Tanpa ini, judul + `.aksi-kepala` + tombol dipaksa satu
+     baris, dan pada layar 360px jumlah min-content-nya melebihi lebar layar -
+     seluruh dokumen lalu bergulir mendatar. Terukur di runner CI: 363px pada
+     viewport 360px, dengan `.tautan`, `.tautan-label`, dan `.aksi-kepala`
+     sebagai penyebabnya.
+
+     `wrap` di sini TIDAK cukup sendirian: ia hanya memindahkan kelompok tombol
+     ke barisnya sendiri, dan kelompok itu masih bisa lebih lebar daripada
+     layar. Yang benar-benar menurunkan lantai adalah `flex-wrap` + hilangnya
+     `flex-shrink: 0` pada `.aksi-kepala` sendiri - lihat catatan di sana. */
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  margin-bottom: 2px;
+}
+
+.kepala p {
+  margin: 5px 0 0;
+  font-size: 13px;
+  color: var(--teks-lemah);
+}
+
+/* Beberapa tombol di kepala halaman. Dikelompokkan supaya tetap rapat di layar
+   sempit, bukan tersebar oleh justify-content milik .kepala.
+
+   `flex-wrap: wrap` di sini, bukan hanya di `.kepala`. `flex-wrap` pada induk
+   hanya memindahkan SELURUH kelompok ini ke barisnya sendiri; ia tidak
+   memampatkan isinya. Karena `flex-shrink: 0` membuat tombol-tombolnya tidak
+   boleh mengecil, kelompok yang lebih lebar dari layar tetap meluber - dan
+   luberannya keluar ke dokumen, bukan ke kelompoknya.
+
+   Terukur: pada viewport 200px dokumen berhenti menyusut di 328px, dan yang
+   menetapkan lantai itu adalah `.aksi-kepala` (291px, dua tombol sebaris).
+   Di runner CI lantai yang sama menjadi 363px pada viewport 360px, karena
+   metrik fon di sana sedikit lebih lebar - jadi perbaikan `flex-wrap` pada
+   `.kepala` saja tidak pernah cukup, dan kegagalannya hanya muncul di CI.
+
+   `flex-shrink: 0` juga HARUS dibuang, dan ini bagian yang mudah terlewat:
+   dengan `0`, kotak ini selalu selebar max-content-nya, sehingga tidak pernah
+   dipersempit dan `flex-wrap` di dalamnya tidak pernah terpicu. Membungkus
+   hanya berguna kalau kotaknya boleh menjadi lebih sempit daripada isinya.
+   `min-width: 0` menyertainya karena item flex bawaannya `min-width: auto`,
+   yang sama-sama menolak menyusut di bawah min-content. */
+.aksi-kepala {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.panel {
+  padding: 18px 20px;
+}
+
+.panel h2 {
+  margin-bottom: 14px;
+}
+
+.panel-kepala {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.panel-kepala h2 {
+  margin-bottom: 3px;
+}
+
+.panel-kepala p {
+  margin: 0;
+}
+
+/* Deretan tombol aksi formulir.
+ *
+ * `flex-wrap` WAJIB, dan alasannya sama persis dengan `.kepala` di atas: tanpa
+ * ini, tiga tombol dipaksa satu baris, dan jumlah lebar minimumnya melebihi
+ * layar 360px - sehingga SELURUH dokumen bergulir mendatar. Gejalanya tidak
+ * terlihat sebagai "tombolnya sempit", melainkan sebagai "halamannya bergeser",
+ * dan itu membuat orang mengira tata letaknya rusak.
+ *
+ * Terjadi sungguhan saat tombol "Ekspor rekap" dan "Ekspor pembayaran"
+ * ditambahkan ke halaman Rekap: `uji-tata-letak.mjs` melaporkan dokumen 424px
+ * pada viewport 360px. Dua tombol sebelumnya kebetulan masih muat.
+ */
+.aksi {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+/* --- Formulir ---------------------------------------------------------- */
+
+.bidang {
+  display: grid;
+  gap: 14px;
+}
+
+.baris-bidang {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+@media (max-width: 620px) {
+  .baris-bidang {
+    grid-template-columns: 1fr;
+  }
+
+  /* Kepala halaman membungkus di layar sempit. Tanpa ini, deretan tombol aksi
+     (mis. "Terbitkan semua" + "Terbitkan tagihan") yang `flex-shrink: 0`
+     memaksa halaman lebih lebar daripada layar, dan seluruh halaman bergulir
+     ke samping - tombol yang paling kanan justru yang paling sering hilang.
+
+     Dibungkus di media query, bukan diatur global: pada layar lebar keduanya
+     memang muat sebaris, dan membiarkan `wrap` aktif di sana berarti tata
+     letak desktop bisa berubah hanya karena satu keterangan menjadi panjang. */
+  .kepala {
+    flex-wrap: wrap;
+  }
+
+  .kepala > div:first-child {
+    min-width: 0;
+  }
+
+  .aksi-kepala {
+    flex-wrap: wrap;
+  }
+}
+
+.galat-bidang {
+  margin: 5px 0 0;
+  font-size: 12px;
+  color: var(--bahaya);
+}
+
+.bantuan {
+  margin: 5px 0 0;
+  font-size: 12px;
+  color: var(--teks-lemah);
+}
+
+/* --- Tabel ------------------------------------------------------------- */
+
+.tabel-bungkus {
+  overflow-x: auto;
+  /* Kartu pembungkus yang membulat harus memotong sudut tabelnya. */
+  border-radius: inherit;
+  /* Tabel 11 kolom tidak muat di tablet. Bilah gulir dibuat terlihat: tanpa
+     itu kolom terakhir tampak terpotong begitu saja, dan tidak ada yang
+     memberi tahu bahwa sisanya bisa digeser. */
+  scrollbar-width: thin;
+  scrollbar-color: var(--kendali) transparent;
+}
+
+table.tabel {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+/* Kepala tabel: satu garis rambut, tanpa huruf besar berspasi. Judul kolom
+   dibaca sebagai kalimat, bukan sebagai cap. */
+.tabel th {
+  height: 38px;
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 400;
+  text-align: left;
+  color: var(--teks-lemah);
+  background: transparent;
+  border-bottom: 1px solid var(--garis);
+  white-space: nowrap;
+}
+
+/* Baris 44px dan padding mendatar 12px. Padding tegak 10px, bukan 0: sel yang
+   berisi dua baris teks (judul aturan + isinya) akan menempelkan baris kedua ke
+   garis bawah tanpa itu. Padding 14px mendatar membuat tabel tagihan terpotong
+   di 1440px. */
+.tabel td {
+  height: var(--baris);
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--garis-lemah);
+  vertical-align: middle;
+}
+
+.tabel tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.tabel tbody tr:hover {
+  background: var(--hover);
+}
+
+.tabel .kanan {
+  text-align: right;
+}
+
+/* Angka uang memakai mono supaya kolom nominal rata seperti buku besar. Sel
+   yang berisi tombol dikecualikan: label tombol bukan angka. */
+.tabel td.kanan:not(:has(button)):not(.aksi-baris):not(.kolom-aksi) {
+  font-family: var(--mono);
+  letter-spacing: -0.01em;
+}
+
+/* Kolom aksi menempel di tepi kanan.
+ *
+ * Terukur pada viewport 1280px: tabel tagihan butuh 1049px sementara ruangnya
+ * 978px. Sebelum ini, kolom terakhir — satu-satunya tombol "Rincian" — ada di
+ * luar pandangan, dan pemilik harus menggeser tabel ke samping untuk membuka
+ * satu tagihan. Itu keluhan yang sebenarnya: bukan tabelnya terlalu lebar,
+ * melainkan tindakannya yang tidak terlihat.
+ *
+ * Hanya kolom yang ditandai `.kolom-aksi` yang menempel. Memakai `:last-child`
+ * secara global akan membuat kolom Status di tabel lain ikut menempel, dan
+ * kolom yang menempel di tengah tabel justru menutupi angka.
+ */
+.tabel th.kolom-aksi,
+.tabel td.kolom-aksi {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  /* Latar harus buram: tanpa ini isi kolom lain tampak menembusnya saat
+     tabel digeser. */
+  background: var(--permukaan);
+  /* Garis pemisah tipis: kolom yang menempel harus terbaca sebagai lapisan di
+     atas, bukan sebagai bagian dari baris yang sama. */
+  box-shadow: inset 1px 0 0 var(--garis);
+}
+
+.tabel tbody tr:hover td.kolom-aksi {
+  background: var(--hover);
+}
+
+.tabel .sel-kosong {
+  padding: 40px 14px;
+  text-align: center;
+  color: var(--teks-lemah);
+}
+
+/* --- Tabel menjadi kartu di layar sempit ---------------------------------
+ *
+ * Di bawah 620px tabel 4+ kolom tidak lagi bisa dibaca: menggeser tabel ke
+ * samping untuk melihat nominal itu melelahkan, dan kolom aksi yang paling
+ * kanan justru yang paling sering dibutuhkan. Karena itu setiap baris dilipat
+ * menjadi satu kartu, dan setiap sel mendapat label di kiri dari `data-label`
+ * yang dipasang direktif `v-kartu-tabel`.
+ *
+ * Yang berubah hanya tampilan. `<table>`, `<tbody>`, `<tr>`, dan `<td>` tetap
+ * ada, sehingga selektor uji dan pembaca layar tidak terpengaruh.
+ *
+ * Kelas `tabel-kartu` dipasang oleh direktif, bukan ditulis di template: hanya
+ * tabel yang kolomnya cukup banyak yang dilipat, dan keputusan itu mengikuti
+ * jumlah kolom yang sebenarnya.
+ */
+@media (max-width: 620px) {
+  .tabel-bungkus:has(> table.tabel-kartu) {
+    overflow-x: visible;
+  }
+
+  table.tabel-kartu thead {
+    /* Judul kolom pindah ke tiap sel; menyisakan thead akan menampilkan
+       deretan nama kolom kosong di atas kartu pertama. */
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  table.tabel-kartu,
+  table.tabel-kartu tbody,
+  table.tabel-kartu tr,
+  table.tabel-kartu td {
+    display: block;
+    width: auto;
+  }
+
+  /* Satu baris = satu blok berpemisah rambut di dalam kartu, bukan kartu
+     kecil bertumpuk. Kartu di dalam kartu menambah dua bingkai dan dua
+     bayangan untuk satu baris data. */
+  table.tabel-kartu tbody tr {
+    padding: 10px 14px 12px;
+    background: transparent;
+    border-bottom: 1px solid var(--garis-lemah);
+  }
+
+  table.tabel-kartu tbody tr:last-child {
+    border-bottom: none;
+  }
+
+  table.tabel-kartu tbody tr:hover {
+    background: transparent;
+  }
+
+  table.tabel-kartu td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 14px;
+    height: auto;
+    padding: 2px 0;
+    text-align: left;
+    border-bottom: none;
+  }
+
+  /* Label di kiri, nilai di kanan. `flex-shrink: 0` menahan label agar tidak
+     terpotong saat nilainya panjang (mis. judul aturan). */
+  table.tabel-kartu td::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    max-width: 45%;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--teks-lemah);
+  }
+
+  /* Kolom aksi tidak punya judul, jadi tidak punya `data-label`. Tanpa aturan
+     ini, `::before` yang kosong tetap memakan ruang `gap` dan tombolnya
+     terdorong ke kanan tanpa alasan yang terlihat. */
+  table.tabel-kartu td:not([data-label])::before {
+    content: none;
+  }
+
+  table.tabel-kartu td:not([data-label]) {
+    justify-content: flex-end;
+    padding-top: 8px;
+  }
+
+  /* Nilai rata kanan, dan boleh membungkus - nominal panjang atau judul
+     aturan harus terbaca utuh, bukan terpotong. */
+  table.tabel-kartu td > * {
+    text-align: right;
+    min-width: 0;
+  }
+
+  /* Email dan judul panjang tidak punya spasi untuk dipatahkan. Tanpa
+     `anywhere`, satu alamat email panjang mendorong kartu melewati layar dan
+     halaman bergulir mendatar lagi - persis cacat yang ingin dihilangkan.
+     Kolom uang dikecualikan: mematahkan "Rp 1.250.000" di tengah angka membuat
+     nominalnya terbaca sebagai dua angka. */
+  table.tabel-kartu td:not(.kanan) {
+    overflow-wrap: anywhere;
+  }
+
+  /* Kolom aksi tidak lagi menempel di layar sempit: seluruh baris sudah menjadi
+     satu blok, dan `position: sticky` yang tersisa hanya menggambar garis
+     tegak di kiri tombol tanpa ada yang perlu ditahan. */
+  table.tabel-kartu th.kolom-aksi,
+  table.tabel-kartu td.kolom-aksi {
+    position: static;
+    box-shadow: none;
+  }
+
+  table.tabel-kartu .kanan {
+    text-align: right;
+  }
+
+  /* Baris kosong tetap satu blok, tanpa label dan tanpa garis pemisah. */
+  table.tabel-kartu td.sel-kosong {
+    display: block;
+    padding: 28px 4px;
+    text-align: center;
+    border-bottom: none;
+  }
+
+  table.tabel-kartu td.sel-kosong::before {
+    content: none;
+  }
+}
+
+/* --- Lencana keadaan -----------------------------------------------------
+ *
+ * Keadaan yang wajar tidak diberi bentuk pil: "Terisi" adalah kenyataan
+ * sehari-hari, dan sebelas pil hijau di satu tabel membuat warna berhenti
+ * berarti. Yang diberi tint hanya keadaan yang perlu dibaca sebagai sinyal:
+ * lunas, belum bayar, sebagian, kosong, dibatalkan.
+ *
+ * Nama kelas `.lencana-status` DIPERTAHANKAN meski bentuknya berubah: 8 tempat
+ * di skrip uji memilihnya, dan nama kelas bukan bagian dari desain.
+ */
+.lencana-status {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #3d3d3d;
+  background: #eeeeee;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+/* Keadaan normal: tinta biasa, tanpa pil. */
+.lencana-status.status-terisi,
+.lencana-status.status-aktif {
+  height: auto;
+  padding: 0;
+  color: var(--teks);
+  background: transparent;
+  border-radius: 0;
+}
+
+.lencana-status.status-lunas {
+  color: #04250e;
+  background: var(--sukses-lemah);
+}
+
+/* Tagihan yang belum dibayar adalah keadaan yang perlu ditindak, bukan sekadar
+   keterangan — jadi diberi warna peringatan, bukan abu-abu. */
+.lencana-status.status-belum_bayar,
+.lencana-status.status-sebagian {
+  color: var(--peredam);
+  background: var(--peredam-lemah);
+}
+
+.lencana-status.status-kosong,
+.lencana-status.status-selesai,
+.lencana-status.status-dibatalkan,
+.lencana-status.status-nonaktif,
+.lencana-status.status-dipesan {
+  color: #3d3d3d;
+  background: #eeeeee;
+}
+
+/* Kamar yang sedang diperbaiki (T14) bukan keadaan normal dan bukan
+   peringatan uang: ia pekerjaan yang belum selesai. Diberi garis tegas, bukan
+   warna, karena paletnya sengaja akromatik - satu-satunya warna di sini
+   adalah warna uang dan galat. */
+.lencana-status.status-perbaikan,
+.lencana-status.status-menunggu {
+  color: var(--aksen-tua);
+  background: var(--aksen-lemah);
+  box-shadow: inset 0 0 0 1px var(--kendali);
+}
+
+/* --- Target sentuh -------------------------------------------------------
+ *
+ * Di layar sentuh, sasaran minimal yang nyaman adalah 44x44 piksel. Tombol
+ * bawaan aplikasi ini 10px 16px dengan font 13-15px, jadi tingginya sekitar
+ * 36px - cukup untuk kursor, kurang untuk jari, terutama pada tombol kecil di
+ * kolom aksi tabel.
+ *
+ * Dibungkus `(pointer: coarse)` dan bukan lebar layar: ponsel berlayar lebar
+ * tetap butuh sasaran besar, dan jendela peramban sempit di desktop dengan
+ * tetikus tidak. Lebar layar bukan pengganti yang sah untuk jenis penunjuk.
+ */
+@media (pointer: coarse) {
+  button,
+  .tombol-tautan,
+  input[type='submit'],
+  select {
+    min-height: 44px;
+  }
+
+  /* Tombol mungil tetap mungil secara visual, tetapi area sentuhnya diperluas
+     dengan padding maya. `::after` bertumpuk di atasnya tanpa menggeser tata
+     letak, sehingga deretan tombol tidak berubah tinggi. */
+  button.mungil {
+    position: relative;
+    min-height: 0;
+  }
+
+  button.mungil::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
+  }
+
+  /* Kotak centang dan tombol pilihan kecil juga perlu sasaran yang jujur. */
+  input[type='checkbox'],
+  input[type='radio'] {
+    width: 20px;
+    height: 20px;
+  }
+
+  /* Baris menu samping jadi sasaran penuh, bukan hanya teksnya. */
+  .menu a,
+  nav a {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+}

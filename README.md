@@ -1,15 +1,34 @@
 # Huni
 
-Operational information system for small kos (boarding houses, 5–30 rooms):
-rent billing with correct prorata, capped late penalties, and monitored arrears — rebuilt in Rust.
+Kos management app — Rust (axum) rewrite of the Laravel original (`project_rpl`),
+same product, same database schema, same 34 E2E scripts. Specs live in `md-files/`
+(requirement → functional → technical → uix; one `task.md` per feature).
 
-- **Language:** Bahasa Indonesia (UI, docs written for the owner) · English (code, specs)
-- **Stack:** Rust (axum) API · Vue 3 SPA · PostgreSQL (Supabase)
-- **Method:** specs are living docs (`md-files/`), one `task.md` per feature, one PR per task
-- **Docs map:** `md-files/requirement.md` → `functional.md` / `technical.md` / `uix.md` → `md-files/<feature>/task.md`
+## Run (local)
 
-This is the successor of [`project_rpl`](https://github.com/ryry555/project_rpl)
-(the Laravel original). The Laravel app stays live and serving users until this
-rewrite reaches full parity (101 endpoints), then takes over.
+```
+# 1. Database: the old project's Postgres container, or any Postgres with the baseline schema
+docker start kos-kosan-db-1                      # has schema + data from Laravel dev
+psql "$DATABASE_URL" -f api/migrations/0001_baseline.sql   # fresh DB: schema only
 
-**Status:** bootstrapping. PR #1 = `md-files/` baseline only, no code yet.
+# 2. API
+cd api && DATABASE_URL="postgres://kos:kos@localhost:5432/kos" cargo run
+
+# 3. Web
+cd web && npm install && npm run dev             # /api proxied to localhost:8080
+
+# 4. E2E
+cd tests-e2e && node e2e-t27.mjs                 # login/activation script
+```
+
+## Layout
+
+```
+md-files/            specs + per-feature task.md
+api/                 Rust (axum) — health, identitas-kos, login/logout/me so far
+web/                 Vue 3 SPA, moved as-is from project_rpl
+tests-e2e/           34 CDP browser scripts + _cdp.mjs harness
+.github/workflows/   ci.yml (gate), deploy.yml (deploy)
+```
+
+Status: walking skeleton (PR #2). The 101-endpoint parity work starts after this.

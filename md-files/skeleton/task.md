@@ -32,14 +32,15 @@ The owner delegated these decisions to the implementer's recommendation (2026-12
 ## Steps
 
 1. Rust scaffold: `api/` cargo project, axum, `/api/health`, sqlx pool against the
-   baseline schema (D1/D2/D3).
-2. Move `web/` from `project_rpl` as-is; point its API base at the Rust server.
-3. Move `tests-e2e/` (34 scripts + `_cdp.mjs` + `skrip/` helpers) as-is (D4).
+   baseline schema (D1/D2/D3). [done]
+2. Move `web/` from `project_rpl` as-is; point its API base at the Rust server. [done]
+3. Move `tests-e2e/` (34 scripts + `_cdp.mjs` + `skrip/` helpers) as-is (D4). [done]
 4. `login` + `logout` + `/me` with bcrypt against the real `users` table; two demo
    accounts exist in the baseline seed.
 5. CI: `.github/workflows/ci.yml` (fmt, clippy, test with Postgres service, eslint,
    vitest, build, semgrep) and `deploy.yml` (vercel build+deploy on main).
-6. Docs: README updated with run instructions.
+6. Docs: README updated with run instructions. [done]
+
 
 ## Acceptance
 
