@@ -1,0 +1,166 @@
+//! Skeleton integration tests. DB-backed tests need DATABASE_URL pointing
+//! at a Postgres loaded with `migrations/0001_baseline.sql` + `tests-e2e/seed.sql`
+//! (CI does this); without it, only the offline health test runs.
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use serde_json::Value;
+use tower::ServiceExt;
+
+use huni_api::{AppState, router};
+
+async fn app_dengan_db() -> Option<AppState> {
+    let url = std::env::var("DATABASE_URL").ok()?;
+    let pool = huni_api::buat_pool(&url).await;
+    Some(AppState { db: pool })
+}
+
+async fn app_tanpa_db() -> AppState {
+    // Lazy pool to an unroutable port: acquires fail, health reports down.
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .connect_lazy("postgres://x:x@127.0.0.1:9/x")
+        .expect("lazy pool");
+    AppState { db: pool }
+}
+
+async fn kirim(app: &mut axum::Router, req: Request<Body>) -> (StatusCode, Value) {
+    let res = app.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    let json = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    (status, json)
+}
+
+#[tokio::test]
+async fn health_melaporkan_db_tak_terjangkau() {
+    let state = app_tanpa_db().await;
+    let (status, json) = kirim(
+        &mut router(state),
+        Request::get("/api/health").body(Body::empty()).unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(json["data"]["status"], "down");
+    assert_eq!(json["data"]["database"], "tidak_terjangkau");
+    assert_eq!(json["data"]["zona_waktu"], "Asia/Jakarta");
+}
+
+#[tokio::test]
+async fn alur_masuk_saya_keluar_pemilik() {
+    let Some(state) = app_dengan_db().await else {
+        eprintln!("DATABASE_URL tidak ada — lewati");
+        return;
+    };
+    let mut app = router(state);
+
+    let (status, json) = kirim(
+        &mut app,
+        Request::post("/api/login")
+            .header("content-type", "application/json")
+            .body(Body::from(
+                r#"{ "email": "pemilik@kos.test", "password": "password" }"#,
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    assert_eq!(json["data"]["user"]["peran"], "pemilik");
+    assert_eq!(
+        json["data"]["user"]["wewenang"].as_array().map(|a| a.len()),
+        Some(8)
+    );
+    let token = json["data"]["token"].as_str().unwrap().to_string();
+
+    let (status, json) = kirim(
+        &mut app,
+        Request::get("/api/me")
+            .header("authorization", format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    assert_eq!(json["data"]["email"], "pemilik@kos.test");
+    assert_eq!(json["meta"]["versi_pdp"], "1.0");
+    assert!(json["meta"]["wajib_ganti_sandi"].is_boolean());
+
+    let (status, _) = kirim(
+        &mut app,
+        Request::post("/api/logout")
+            .header("authorization", format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, _) = kirim(
+        &mut app,
+        Request::get("/api/me")
+            .header("authorization", format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn sandi_salah_dan_akun_lain() {
+    let Some(state) = app_dengan_db().await else {
+        eprintln!("DATABASE_URL tidak ada — lewati");
+        return;
+    };
+    let mut app = router(state);
+
+    let (status, json) = kirim(
+        &mut app,
+        Request::post("/api/login")
+            .header("content-type", "application/json")
+            .body(Body::from(
+                r#"{ "email": "pemilik@kos.test", "password": "salah-total" }"#,
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(json["message"], "Email atau kata sandi salah.");
+
+    // Pengelola demo: wewenang datang dari tabel, bukan dari peran.
+    let (status, json) = kirim(
+        &mut app,
+        Request::post("/api/login")
+            .header("content-type", "application/json")
+            .body(Body::from(
+                r#"{ "email": "pengelola@kos.test", "password": "password" }"#,
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    assert_eq!(json["data"]["user"]["peran"], "pengelola");
+    assert!(
+        !json["data"]["user"]["wewenang"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn identitas_kos_dari_kebijakan() {
+    let Some(state) = app_dengan_db().await else {
+        eprintln!("DATABASE_URL tidak ada — lewati");
+        return;
+    };
+    let (status, json) = kirim(
+        &mut router(state),
+        Request::get("/api/identitas-kos")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(json["data"]["nama"].as_str().is_some_and(|s| !s.is_empty()));
+}

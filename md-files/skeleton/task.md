@@ -36,10 +36,18 @@ The owner delegated these decisions to the implementer's recommendation (2026-12
 2. Move `web/` from `project_rpl` as-is; point its API base at the Rust server. [done]
 3. Move `tests-e2e/` (34 scripts + `_cdp.mjs` + `skrip/` helpers) as-is (D4). [done]
 4. `login` + `logout` + `/me` with bcrypt against the real `users` table; two demo
-   accounts exist in the baseline seed.
+   accounts exist in the baseline seed. [done — Sanctum-compatible tokens (`id|random`,
+   sha256 of the random part), Laravel response shapes, two-layer failure rate limiter]
 5. CI: `.github/workflows/ci.yml` (fmt, clippy, test with Postgres service, eslint,
    vitest, build, semgrep) and `deploy.yml` (vercel build+deploy on main).
+   [done — deploy skips cleanly until VERCEL_TOKEN exists; the CI "smoke" job runs
+   `tests-e2e/uji-api-skeleton.mjs` instead of CDP scripts (D4); CDP-in-CI belongs to
+   the E2E-parity PR]
 6. Docs: README updated with run instructions. [done]
+
+Deferred (deliberate, picked up by their feature PRs): login rate-limiter persists
+across restarts (currently in-process), sqlx compile-time checked macros, session
+cap (max 3 per account).
 
 
 ## Acceptance

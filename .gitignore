@@ -1,5 +1,4 @@
-/target
+target/
 .env
 web/node_modules
 web/dist
-*.log

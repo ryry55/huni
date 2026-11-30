@@ -1,0 +1,68 @@
+use axum::Router;
+use axum::routing::{get, post};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use sqlx::postgres::PgPoolOptions;
+
+pub mod auth;
+pub mod error;
+pub mod health;
+pub mod identitas;
+
+/// The eight capabilities — closed list, CHECK-enforced in the database.
+pub const WEWENANG_SEMUA: [&str; 8] = [
+    "catat_pembayaran",
+    "kelola_kamar",
+    "kelola_penghuni",
+    "terbitkan_tagihan",
+    "ubah_tarif",
+    "ubah_kebijakan",
+    "verifikasi_pembayaran",
+    "baca_audit",
+];
+
+#[derive(Clone)]
+pub struct AppState {
+    pub db: PgPool,
+}
+
+pub async fn buat_pool(url: &str) -> PgPool {
+    PgPoolOptions::new()
+        .max_connections(10)
+        .connect(url)
+        .await
+        .expect("database reachable")
+}
+
+pub fn router(state: AppState) -> Router {
+    Router::new()
+        .route("/api/health", get(health::health))
+        .route("/api/identitas-kos", get(identitas::tampilkan))
+        .route("/api/login", post(auth::masuk))
+        .route("/api/logout", post(auth::keluar))
+        .route("/api/me", get(auth::saya))
+        .with_state(state)
+}
+
+/// UserResource parity: `wewenang` is always sent so screens can ask
+/// "is `ubah_tarif` in this list" without role branching.
+#[derive(sqlx::FromRow)]
+pub struct BarisUser {
+    pub id: i64,
+    pub name: String,
+    pub email: String,
+    pub password: String,
+    pub peran: String,
+    pub penghuni_id: Option<i64>,
+    pub pemilik_id: Option<i64>,
+    pub wajib_ganti_sandi: bool,
+    pub email_verified_at: Option<chrono::NaiveDateTime>,
+}
+
+pub fn json_user(u: &BarisUser, wewenang: Vec<String>) -> Value {
+    json!({
+        "id": u.id, "nama": u.name, "email": u.email, "peran": u.peran,
+        "penghuni_id": u.penghuni_id, "pemilik_id": u.pemilik_id,
+        "wewenang": wewenang
+    })
+}

@@ -6,17 +6,23 @@ use serde_json::json;
 
 use crate::AppState;
 
-/// GET /api/identitas-kos — the name on the door (public, requirement point 37).
-/// Fallback kos name if the table has no row yet.
+/// GET /api/identitas-kos — the name on the door (public). Latest
+/// `nama_kos` policy effective today; "Huni" when none exists.
 pub async fn tampilkan(State(state): State<AppState>) -> impl IntoResponse {
-    let row: Option<(String,)> = sqlx::query_as(
-        "SELECT nama_kos FROM kebijakan_kos WHERE dimensi = 'nama_kos' ORDER BY berlaku_dari DESC LIMIT 1",
+    let nama: Option<String> = sqlx::query_scalar(
+        "SELECT nilai FROM kebijakan_kos \
+         WHERE tipe = 'nama_kos' AND berlaku_dari <= CURRENT_DATE \
+         ORDER BY berlaku_dari DESC LIMIT 1",
     )
     .fetch_optional(&state.db)
     .await
     .ok()
     .flatten();
 
-    let nama = row.map(|r| r.0).unwrap_or_else(|| "Kos Huni".to_string());
-    (StatusCode::OK, Json(json!({ "nama_kos": nama })))
+    let nama = nama
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Huni".to_string());
+
+    (StatusCode::OK, Json(json!({ "data": { "nama": nama } })))
 }
