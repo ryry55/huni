@@ -52,6 +52,8 @@ Full parity: the 101 endpoints of the Laravel original (`project_rpl` §7 and
 `docs/produk/6_TOOLS_CONTRACTS.md`), same paths, same shapes, same status codes
 (409 duplicate period, 422 named-missing-dimension, 404 for other people's data —
 never 403, 202 for manager proposals, 401 without a word on bad webhook signatures).
+That includes the setup checklist (`/penyiapan`), manager proposals, payment
+verification, online payment and its webhook, and the cron entry route.
 
 Layering mirrors the original's one rule: routes only translate (extract, call one
 domain function, map to JSON); all rules live in domain modules — `Kalkulator`
@@ -61,6 +63,16 @@ Money in Rust: `i64` rupiah everywhere, integer arithmetic (`div_rem`), half-up
 rounding explicit; no floats anywhere in a money path. Time: `Asia/Jakarta`,
 `date` columns are plain dates, "today" comes from one `WaktuSistem` source that
 honours `X-Simulasi-Tanggal` in demo mode.
+
+Scheduled work (daily, Asia/Jakarta, order matters): contracts whose move-in date
+has arrived become active at 00:05; publishing runs at 00:10; the backup runs at
+02:00. The original ran two schedulers — an in-container `schedule:work` and
+Vercel cron; the rewrite keeps one mechanism: Vercel cron calling a
+secret-guarded route, the pattern the original's `vercel.json` already uses.
+The backup is a deliberate improvement, not parity (owner decision, 1 Dec 2026):
+the original wrote it to the container's own disk, where it evaporated on
+restart; the rewrite writes to object storage — the provider is chosen in the
+backup task's Decisions table.
 
 ## 5. CI/CD
 
