@@ -7,7 +7,7 @@ on:
 jobs:
   deploy:
     name: Vercel deploy (container, sin1)
-    # Skips cleanly until the owner adds the VERCEL_TOKEN secret â€”
+    # Skips cleanly until the owner adds the VERCEL_TOKEN secret:
     # a missing token must not paint main red.
     if: ${{ secrets.VERCEL_TOKEN != '' }}
     runs-on: ubuntu-latest
