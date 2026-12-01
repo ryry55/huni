@@ -52,8 +52,19 @@ cap (max 3 per account).
 
 ## Acceptance
 
-- `cargo test` green with a Postgres container running the baseline schema.
-- `/api/health` → `{"status":"ok"}`; `/api/identitas-kos` → kos name from DB.
-- Login as both demo roles through the SPA; one screen each.
+- `cargo test` green with a Postgres container running the baseline schema. [4/4 green]
+- `/api/health` → Laravel-shaped body, 503 + reason when DB down; `/api/identitas-kos`
+  → kos name from policy ("Kos Melati" in the seed). [green locally + CI]
+- Login as both demo roles through the SPA; one screen each. [proven in Chrome CDP:
+  pemilik → /pemilik/kamar, penghuni → /penghuni, token stored, kos name rendered]
 - `ci.yml` green on the PR; deploy workflow exists (first deploy may be wired later).
-- No billing logic exists yet — proving that is this PR's job, not building it.
+  [CI green on main 9f99437: API, Web, Semgrep, API smoke; deploy green-skip until
+  VERCEL_TOKEN; branch protection active — the four jobs are required checks]
+- No billing logic exists yet — proving that is this PR's job, not building it. [true]
+
+Night notes (1 Dec 2026): Laravel's login response shapes were copied exactly from
+`AuthController` + `UserResource` + `sesi.js` (data.token/data.user, meta gates,
+`wewenang` list); tokens are Sanctum-compatible (`id|random`, sha256 of the random
+part) so Laravel-issued tokens keep working after cutover. CI semgrep taught three
+lessons, all applied: pin actions to SHAs, dependabot needs a cooldown, and demo-seed
+bcrypt hashes (password "password") are not secrets — each justified in `.semgrepignore`.
