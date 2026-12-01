@@ -53,6 +53,22 @@ COPY public.users (id, name, email, email_verified_at, password, remember_token,
 ALTER TABLE public.users ENABLE TRIGGER ALL;
 
 --
+-- Data for Name: penghuni; Type: TABLE DATA; Schema: public; Owner: -
+--
+-- Baris users seed merujuk penghuni_id 1/2/3 — tanpa baris ini, penghuni
+-- uji baru mendapat id 1/2/3 dan menabrak akun seed (users_email_unique).
+ALTER TABLE public.penghuni DISABLE TRIGGER ALL;
+
+COPY public.penghuni (id, nama, no_hp, created_at, updated_at, email) FROM stdin;
+1	Budi Santoso	\N	2026-11-22 23:39:27	2026-11-27 03:03:37	penghuni@kos.test
+2	Siti Rahayu	\N	2026-11-22 23:39:40	2026-11-22 23:39:40	siti@contoh.test
+3	Agus Prasetyo	\N	2026-11-22 23:39:41	2026-11-22 23:39:41	agus@contoh.test
+\.
+
+
+ALTER TABLE public.penghuni ENABLE TRIGGER ALL;
+
+--
 -- Data for Name: pengelola_kewenangan; Type: TABLE DATA; Schema: public; Owner: -
 --
 
@@ -124,4 +140,5 @@ SELECT setval('public.users_id_seq', COALESCE((SELECT MAX(id) FROM public.users)
 SELECT setval('public.kebijakan_kos_id_seq', COALESCE((SELECT MAX(id) FROM public.kebijakan_kos), 1));
 SELECT setval('public.pengelola_kewenangan_id_seq', COALESCE((SELECT MAX(id) FROM public.pengelola_kewenangan), 1));
 SELECT setval('public.persetujuan_pdp_id_seq', COALESCE((SELECT MAX(id) FROM public.persetujuan_pdp), 1));
+SELECT setval('public.penghuni_id_seq', COALESCE((SELECT MAX(id) FROM public.penghuni), 1));
 

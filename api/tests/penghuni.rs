@@ -10,6 +10,13 @@ use tower::ServiceExt;
 use huni_api::{AppState, router};
 
 async fn app() -> Option<axum::Router> {
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("huni_api=error")),
+        )
+        .with_target(false)
+        .try_init();
     let url = std::env::var("DATABASE_URL").ok()?;
     let pool = huni_api::buat_pool(&url).await;
     Some(router(AppState { db: pool }))
