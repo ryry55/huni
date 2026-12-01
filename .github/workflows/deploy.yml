@@ -7,16 +7,20 @@ on:
 jobs:
   deploy:
     name: Vercel deploy (container, sin1)
-    # Skips cleanly until the owner adds the VERCEL_TOKEN secret:
-    # a missing token must not paint main red.
-    if: ${{ secrets.VERCEL_TOKEN != '' }}
+    # The secrets context is not allowed in job-level `if`, so the token
+    # check lives in the step: until VERCEL_TOKEN exists the job stays green
+    # and says exactly that. Adding the secret activates deploys, no edit.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
       - name: Deploy API container to Vercel
-        run: |
-          npx vercel build --prebuilt --token "$VERCEL_TOKEN" --yes
-          npx vercel deploy --prebuilt --prod --token "$VERCEL_TOKEN" --yes
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "VERCEL_TOKEN belum diatur - deploy dilewati. Tambahkan secret VERCEL_TOKEN untuk mengaktifkan."
+            exit 0
+          fi
+          npx vercel build --prebuilt --token "$VERCEL_TOKEN" --yes
+          npx vercel deploy --prebuilt --prod --token "$VERCEL_TOKEN" --yes
         working-directory: api
