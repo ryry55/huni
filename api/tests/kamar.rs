@@ -17,12 +17,18 @@ async fn app() -> Option<axum::Router> {
     Some(router(AppState { db: pool }))
 }
 
-async fn kirim(app: &mut axum::Router, token: Option<&str>, req: Request<Body>) -> (StatusCode, Value) {
+async fn kirim(
+    app: &mut axum::Router,
+    token: Option<&str>,
+    req: Request<Body>,
+) -> (StatusCode, Value) {
     let mut req = req;
     if let Some(t) = token {
         use axum::http::header::{AUTHORIZATION, HeaderValue};
-        req.headers_mut()
-            .insert(AUTHORIZATION, HeaderValue::from_str(&format!("Bearer {t}")).unwrap());
+        req.headers_mut().insert(
+            AUTHORIZATION,
+            HeaderValue::from_str(&format!("Bearer {t}")).unwrap(),
+        );
     }
     let res = app.clone().oneshot(req).await.unwrap();
     let status = res.status();
@@ -33,7 +39,11 @@ async fn kirim(app: &mut axum::Router, token: Option<&str>, req: Request<Body>) 
 
 fn nomor_acak(prefix: &str) -> String {
     use std::time::{SystemTime, UNIX_EPOCH};
-    let n = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos() % 1_000_000;
+    let n = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos()
+        % 1_000_000;
     format!("{prefix}{n}")
 }
 
@@ -44,7 +54,9 @@ async fn token(email: &str) -> Option<String> {
         None,
         Request::post("/api/login")
             .header("content-type", "application/json")
-            .body(Body::from(json!({ "email": email, "password": "password" }).to_string()))
+            .body(Body::from(
+                json!({ "email": email, "password": "password" }).to_string(),
+            ))
             .unwrap(),
     )
     .await;
@@ -66,11 +78,22 @@ async fn buat_kamar(app: &mut axum::Router, t: &str, nomor: &str) -> Value {
 
 #[tokio::test]
 async fn index_bentuk_dan_gerbang() {
-    let Some(mut app) = app().await else { eprintln!("skip"); return };
-    let (status, _) = kirim(&mut app, None, Request::get("/api/kamar").body(Body::empty()).unwrap()).await;
+    let Some(mut app) = app().await else {
+        eprintln!("skip");
+        return;
+    };
+    let (status, _) = kirim(
+        &mut app,
+        None,
+        Request::get("/api/kamar").body(Body::empty()).unwrap(),
+    )
+    .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
-    let Some(t_penghuni) = token("penghuni@kos.test").await else { eprintln!("skip"); return };
+    let Some(t_penghuni) = token("penghuni@kos.test").await else {
+        eprintln!("skip");
+        return;
+    };
     let (status, json) = kirim(
         &mut app,
         Some(&t_penghuni),
@@ -78,15 +101,36 @@ async fn index_bentuk_dan_gerbang() {
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
-    assert_eq!(json["message"], "Peran Anda tidak berhak mengakses sumber daya ini.");
+    assert_eq!(
+        json["message"],
+        "Peran Anda tidak berhak mengakses sumber daya ini."
+    );
 
-    let Some(t) = token("pemilik@kos.test").await else { eprintln!("skip"); return };
-    let (status, json) = kirim(&mut app, Some(&t), Request::get("/api/kamar").body(Body::empty()).unwrap()).await;
+    let Some(t) = token("pemilik@kos.test").await else {
+        eprintln!("skip");
+        return;
+    };
+    let (status, json) = kirim(
+        &mut app,
+        Some(&t),
+        Request::get("/api/kamar").body(Body::empty()).unwrap(),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{json}");
     let data = json["data"].as_array().unwrap();
     assert!(!data.is_empty());
     for k in data {
-        for kunci in ["id", "nomor", "tipe", "status_huni", "catatan", "penghuni", "tarif_terakhir", "fasilitas", "laporan_terbuka"] {
+        for kunci in [
+            "id",
+            "nomor",
+            "tipe",
+            "status_huni",
+            "catatan",
+            "penghuni",
+            "tarif_terakhir",
+            "fasilitas",
+            "laporan_terbuka",
+        ] {
             assert!(k.get(kunci).is_some(), "kunci {kunci} hilang: {k}");
         }
     }
@@ -94,15 +138,23 @@ async fn index_bentuk_dan_gerbang() {
 
 #[tokio::test]
 async fn simpan_dan_duplikat() {
-    let Some(mut app) = app().await else { eprintln!("skip"); return };
-    let Some(t) = token("pemilik@kos.test").await else { eprintln!("skip"); return };
+    let Some(mut app) = app().await else {
+        eprintln!("skip");
+        return;
+    };
+    let Some(t) = token("pemilik@kos.test").await else {
+        eprintln!("skip");
+        return;
+    };
     let nomor = nomor_acak("T1");
     let (status, json) = kirim(
         &mut app,
         Some(&t),
         Request::post("/api/kamar")
             .header("content-type", "application/json")
-            .body(Body::from(json!({ "nomor": nomor, "tipe": "Standar" }).to_string()))
+            .body(Body::from(
+                json!({ "nomor": nomor, "tipe": "Standar" }).to_string(),
+            ))
             .unwrap(),
     )
     .await;
@@ -138,8 +190,14 @@ async fn simpan_dan_duplikat() {
 
 #[tokio::test]
 async fn ubah_dan_jejak_audit() {
-    let Some(mut app) = app().await else { eprintln!("skip"); return };
-    let Some(t) = token("pemilik@kos.test").await else { eprintln!("skip"); return };
+    let Some(mut app) = app().await else {
+        eprintln!("skip");
+        return;
+    };
+    let Some(t) = token("pemilik@kos.test").await else {
+        eprintln!("skip");
+        return;
+    };
     let nomor = nomor_acak("T2");
     let json = buat_kamar(&mut app, &t, &nomor).await;
     let id = json["data"]["id"].as_i64().unwrap();
@@ -149,7 +207,9 @@ async fn ubah_dan_jejak_audit() {
         Some(&t),
         Request::put(format!("/api/kamar/{id}"))
             .header("content-type", "application/json")
-            .body(Body::from(json!({ "nomor": nomor, "catatan": "dekat jendela" }).to_string()))
+            .body(Body::from(
+                json!({ "nomor": nomor, "catatan": "dekat jendela" }).to_string(),
+            ))
             .unwrap(),
     )
     .await;
@@ -161,7 +221,9 @@ async fn ubah_dan_jejak_audit() {
         Some(&t),
         Request::put(format!("/api/kamar/{id}"))
             .header("content-type", "application/json")
-            .body(Body::from(json!({ "nomor": nomor, "status_huni": "perbaikan" }).to_string()))
+            .body(Body::from(
+                json!({ "nomor": nomor, "status_huni": "perbaikan" }).to_string(),
+            ))
             .unwrap(),
     )
     .await;
@@ -181,8 +243,14 @@ async fn ubah_dan_jejak_audit() {
 
 #[tokio::test]
 async fn tarif_berlaku() {
-    let Some(mut app) = app().await else { eprintln!("skip"); return };
-    let Some(t) = token("pemilik@kos.test").await else { eprintln!("skip"); return };
+    let Some(mut app) = app().await else {
+        eprintln!("skip");
+        return;
+    };
+    let Some(t) = token("pemilik@kos.test").await else {
+        eprintln!("skip");
+        return;
+    };
     let nomor = nomor_acak("T3");
     let json = buat_kamar(&mut app, &t, &nomor).await;
     let id = json["data"]["id"].as_i64().unwrap();
@@ -200,11 +268,25 @@ async fn tarif_berlaku() {
 
 #[tokio::test]
 async fn pengelola_boleh_karena_wewenang() {
-    let Some(mut app) = app().await else { eprintln!("skip"); return };
-    let Some(t) = token("pengelola@kos.test").await else { eprintln!("skip"); return };
-    let (status, _) = kirim(&mut app, Some(&t), Request::get("/api/kamar").body(Body::empty()).unwrap()).await;
+    let Some(mut app) = app().await else {
+        eprintln!("skip");
+        return;
+    };
+    let Some(t) = token("pengelola@kos.test").await else {
+        eprintln!("skip");
+        return;
+    };
+    let (status, _) = kirim(
+        &mut app,
+        Some(&t),
+        Request::get("/api/kamar").body(Body::empty()).unwrap(),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     let nomor = nomor_acak("T4");
     let json = buat_kamar(&mut app, &t, &nomor).await;
-    assert_eq!(json["data"]["nomor"], nomor, "pengelola punya kelola_kamar: {json}");
+    assert_eq!(
+        json["data"]["nomor"], nomor,
+        "pengelola punya kelola_kamar: {json}"
+    );
 }
