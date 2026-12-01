@@ -16,6 +16,7 @@ base64 = "0.22"
 multer = "3"
 futures-util = "0.3"
 uuid = { version = "1", features = ["v4"] }
+getrandom = "0.3"
 chrono = { version = "0.4", features = ["serde"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

@@ -332,6 +332,92 @@ let tokenKamar
   periksa('usulan antrean milik sendiri', (antrean.isi?.data || []).every((u) => u?.diajukan_oleh?.nama === 'Sari Pengelola'))
 }
 
+// 11. Penghuni & kontrak (PR #6) — akun lahir bareng penghuni, tarif dari riwayat.
+{
+  // Login baru — token blok 10 tidak berbagi scope dengan blok ini.
+  const masuk = await minta('POST', '/api/login', {
+    body: { email: 'pemilik@kos.test', password: 'password' },
+  })
+  const token = masuk.isi?.data?.token
+  const acak = Math.floor(Math.random() * 900000)
+  const email = `uji${acak}@huni.test`
+  const kamarBaru = 'SMPK' + acak
+  const buatKamar = await minta('POST', '/api/kamar', { token, body: { nomor: kamarBaru } })
+  const kid = buatKamar.isi?.data?.id
+
+  // Buat penghuni: 201 + meta.tautan_aktivasi_terkirim false (email D9 deferred).
+  const buat = await minta('POST', '/api/penghuni', {
+    token,
+    body: { nama: `Uji Penghuni ${acak}`, email, no_hp: '0812' },
+  })
+  periksa('penghuni buat 201', buat.status === 201, `status=${buat.status} isi=${JSON.stringify(buat.isi)}`)
+  periksa('penghuni buat meta terkirim false', buat.isi?.meta?.tautan_aktivasi_terkirim === false)
+  const pid = buat.isi?.data?.id
+
+  // Email dipakai: 422 pesan Laravel.
+  const dup = await minta('POST', '/api/penghuni', {
+    token: token,
+    body: { nama: 'Dupe', email: 'pemilik@kos.test' },
+  })
+  periksa('penghuni email dipakai 422', dup.status === 422, `status=${dup.status}`)
+  periksa('penghuni email dipakai pesan', dup.isi?.message === 'Email sudah dipakai akun lain.')
+
+  // Ubah nama: 200 + sudah_aktif false.
+  const ubah = await minta('PUT', `/api/penghuni/${pid}`, {
+    token: token,
+    body: { nama: `Uji Penghuni Baru ${acak}`, email, no_hp: '0813' },
+  })
+  periksa('penghuni ubah 200', ubah.status === 200, `status=${ubah.status} isi=${JSON.stringify(ubah.isi)}`)
+  periksa('penghuni ubah sudah_aktif false', ubah.isi?.data?.sudah_aktif === false)
+
+  // Kontrak tanpa tarif: 422.
+  const tanpa = await minta('POST', '/api/kontrak', {
+    token: token,
+    body: { kamar_id: kid, penghuni_id: pid, tgl_masuk: '2027-03-01' },
+  })
+  periksa('kontrak tanpa tarif 422', tanpa.status === 422, `status=${tanpa.status}`)
+  periksa('kontrak tanpa tarif pesan', tanpa.isi?.message === 'Tarif kamar belum ditetapkan. Isi tarif pada formulir, atau atur tarif kamar lebih dulu.')
+
+  // Kontrak + tarif (pemilik): 201, tarif_awal dari angka itu.
+  const kontrak = await minta('POST', '/api/kontrak', {
+    token: token,
+    body: { kamar_id: kid, penghuni_id: pid, tgl_masuk: '2027-03-01', tarif: 1500000 },
+  })
+  periksa('kontrak buat 201', kontrak.status === 201, `status=${kontrak.status} isi=${JSON.stringify(kontrak.isi)}`)
+  periksa('kontrak tarif_awal', kontrak.isi?.data?.tarif_awal === 1500000)
+  const kidKontrak = kontrak.isi?.data?.id
+
+  // Kontrak kedua kamar sama: 422.
+  const lagi = await minta('POST', '/api/kontrak', {
+    token: token,
+    body: { kamar_id: kid, penghuni_id: pid, tgl_masuk: '2027-04-01', tarif: 1500000 },
+  })
+  periksa('kontrak dobel 422', lagi.status === 422, `status=${lagi.status}`)
+  periksa('kontrak dobel pesan', lagi.isi?.message === 'Kamar ini sudah punya kontrak aktif atau sudah dipesan. Pilih kamar lain, atau akhiri kontrak yang ada.')
+
+  // Daftar kontrak memuat baris baru.
+  const daftar = await minta('GET', '/api/kontrak', { token: token })
+  periksa('kontrak daftar 200', daftar.status === 200)
+  periksa('kontrak daftar memuat', (daftar.isi?.data || []).some((k) => k?.id === kidKontrak))
+
+  // Akhiri: 200 + kamar kembali kosong.
+  const akhiri = await minta('POST', `/api/kontrak/${kidKontrak}/akhiri`, { token: token })
+  periksa('kontrak akhiri 200', akhiri.status === 200, `status=${akhiri.status} isi=${JSON.stringify(akhiri.isi)}`)
+  periksa('kontrak akhiri status', akhiri.isi?.data?.status === 'selesai')
+
+  const kamarSetelah = await minta('GET', `/api/kamar/${kid}`, { token: token })
+  periksa('kamar pulih kosong', kamarSetelah.isi?.data?.status_huni === 'kosong', JSON.stringify(kamarSetelah.isi?.data?.status_huni))
+
+  // Akhiri ulang: 422.
+  const ulang = await minta('POST', `/api/kontrak/${kidKontrak}/akhiri`, { token: token })
+  periksa('kontrak akhiri ulang 422', ulang.status === 422, `status=${ulang.status}`)
+
+  // Detail penghuni: 200 + bentuk lengkap.
+  const detail = await minta('GET', `/api/penghuni/${pid}`, { token: token })
+  periksa('penghuni detail 200', detail.status === 200, `status=${detail.status}`)
+  periksa('penghuni detail nama', detail.isi?.data?.nama === `Uji Penghuni Baru ${acak}`)
+}
+
 if (gagal > 0) {
   console.error(`\n${gagal} pemeriksaan gagal.`)
   process.exit(1)

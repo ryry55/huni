@@ -13,7 +13,9 @@ pub mod identitas;
 pub mod kamar;
 pub mod kebijakan;
 pub mod kerusakan;
+pub mod kontrak;
 pub mod pengguna;
+pub mod penghuni;
 pub mod tarif;
 pub mod usulan;
 
@@ -99,6 +101,18 @@ pub fn router(state: AppState) -> Router {
         .route("/api/usulan", get(usulan::index))
         .route("/api/usulan/{usulan}/setujui", post(usulan::setujui))
         .route("/api/usulan/{usulan}/tolak", post(usulan::tolak))
+        .route("/api/penghuni", get(penghuni::index).post(penghuni::simpan))
+        .route(
+            "/api/penghuni/{id}",
+            get(penghuni::tampilkan).put(penghuni::ubah),
+        )
+        .route(
+            "/api/penghuni/{id}/kirim-ulang-aktivasi",
+            post(penghuni::kirim_ulang_aktivasi),
+        )
+        .route("/api/kontrak", get(kontrak::index).post(kontrak::simpan))
+        .route("/api/kontrak/{id}", get(kontrak::tampilkan))
+        .route("/api/kontrak/{id}/akhiri", post(kontrak::akhiri))
         .with_state(state)
 }
 
