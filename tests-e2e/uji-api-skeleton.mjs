@@ -146,6 +146,106 @@ let tokenKamar
   )
 }
 
+// 8. Fasilitas (PR #4) — CRUD + sync + gerbang.
+{
+  const nama = 'SMKF' + Math.floor(Math.random() * 900000)
+  const daftar = await minta('GET', '/api/fasilitas', { token: tokenKamar })
+  periksa('fasilitas index 200', daftar.status === 200, `status=${daftar.status}`)
+  const buat = await minta('POST', '/api/fasilitas', { token: tokenKamar, body: { nama, urutan: 2 } })
+  periksa('fasilitas buat 201', buat.status === 201, `status=${buat.status} isi=${JSON.stringify(buat.isi)}`)
+  const dup = await minta('POST', '/api/fasilitas', { token: tokenKamar, body: { nama } })
+  periksa('fasilitas duplikat 422', dup.status === 422, `status=${dup.status}`)
+  periksa('fasilitas duplikat pesan', dup.isi?.message === 'Fasilitas dengan nama ini sudah ada.')
+
+  const kamarBaru = 'SMKK' + Math.floor(Math.random() * 900000)
+  const buatKamar = await minta('POST', '/api/kamar', { token: tokenKamar, body: { nomor: kamarBaru } })
+  const kid = buatKamar.isi?.data?.id
+  const fid = buat.isi?.data?.id
+  const pasang = await minta('PUT', `/api/kamar/${kid}/fasilitas`, {
+    token: tokenKamar,
+    body: { fasilitas: [fid] },
+  })
+  periksa('fasilitas pasang 200', pasang.status === 200, `status=${pasang.status} isi=${JSON.stringify(pasang.isi)}`)
+  periksa('fasilitas pasang tercatat', pasang.isi?.data?.fasilitas?.some((f) => f.id === fid))
+  const lepas = await minta('PUT', `/api/kamar/${kid}/fasilitas`, {
+    token: tokenKamar,
+    body: { fasilitas: [] },
+  })
+  periksa('fasilitas lepas semua 200', lepas.status === 200 && lepas.isi?.data?.fasilitas?.length === 0)
+  const takDikenal = await minta('PUT', `/api/kamar/${kid}/fasilitas`, {
+    token: tokenKamar,
+    body: { fasilitas: [999999] },
+  })
+  periksa('fasilitas id tak dikenal 422', takDikenal.status === 422, `status=${takDikenal.status}`)
+  const hapus = await minta('DELETE', `/api/fasilitas/${fid}`, { token: tokenKamar })
+  periksa('fasilitas hapus 200', hapus.status === 200, `status=${hapus.status}`)
+}
+
+// 9. Laporan kerusakan (PR #4) — lapor → kamar perbaikan → selesai → pulih.
+{
+  const kamarBaru = 'SMKR' + Math.floor(Math.random() * 900000)
+  const buatKamar = await minta('POST', '/api/kamar', { token: tokenKamar, body: { nomor: kamarBaru } })
+  const kid = buatKamar.isi?.data?.id
+
+  // multipart sederhana (tanpa foto)
+  const batas = '----batassmoke'
+  const isi = `--${batas}\r\ncontent-disposition: form-data; name="kamar_id"\r\n\r\n${kid}\r\n--${batas}\r\ncontent-disposition: form-data; name="deskripsi"\r\n\r\nkeran bocor parah\r\n--${batas}--\r\n`
+  const lapor = await fetch(`${API}/api/laporan-kerusakan`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${tokenKamar}`, 'content-type': `multipart/form-data; boundary=${batas}` },
+    body: isi,
+  })
+  const laporIsi = await lapor.json().catch(() => null)
+  periksa('kerusakan lapor 201', lapor.status === 201, `status=${lapor.status} isi=${JSON.stringify(laporIsi)}`)
+  const lid = laporIsi?.data?.id
+
+  const kamar = await minta('GET', `/api/kamar/${kid}`, { token: tokenKamar })
+  periksa('kamar jadi perbaikan', kamar.isi?.data?.status_huni === 'perbaikan', JSON.stringify(kamar.isi?.data?.status_huni))
+
+  const ganda = await fetch(`${API}/api/laporan-kerusakan`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${tokenKamar}`, 'content-type': `multipart/form-data; boundary=${batas}` },
+    body: `--${batas}\r\ncontent-disposition: form-data; name="kamar_id"\r\n\r\n${kid}\r\n--${batas}\r\ncontent-disposition: form-data; name="deskripsi"\r\n\r\nmasih bocor\r\n--${batas}--\r\n`,
+  })
+  const gandaIsi = await ganda.json().catch(() => null)
+  periksa('kerusakan ganda 422', ganda.status === 422, `status=${ganda.status}`)
+  periksa('kerusakan ganda pesan', (gandaIsi?.message || '').includes('sudah punya laporan'))
+
+  const selesai = await minta('POST', `/api/laporan-kerusakan/${lid}/selesai`, { token: tokenKamar })
+  periksa('kerusakan selesai 200', selesai.status === 200, `status=${selesai.status}`)
+  const pulih = await minta('GET', `/api/kamar/${kid}`, { token: tokenKamar })
+  periksa('kamar pulih kosong', pulih.isi?.data?.status_huni === 'kosong', JSON.stringify(pulih.isi?.data?.status_huni))
+
+  const daftar = await minta('GET', '/api/laporan-kerusakan?status=terbuka', { token: tokenKamar })
+  periksa('kerusakan index 200', daftar.status === 200, `status=${daftar.status}`)
+
+  // Lampiran: tanpa signature 403, dengan signature salah 403.
+  const tanpaSig = await minta('GET', '/api/lampiran-kerusakan/1')
+  periksa('lampiran tanpa sig 403', tanpaSig.status === 403, `status=${tanpaSig.status}`)
+  const sigSalah = await minta('GET', '/api/lampiran-kerusakan/1?exp=99999999999&sig=deadbeef')
+  periksa('lampiran sig salah 403', sigSalah.status === 403, `status=${sigSalah.status}`)
+
+  // Penghuni tanpa kontrak: 422 jelas (seed tidak punya kontrak).
+  const masukPenghuni = await minta('POST', '/api/login', {
+    body: { email: 'penghuni@kos.test', password: 'password' },
+  })
+  const laporPenghuni = await fetch(`${API}/api/penghuni/laporan-kerusakan`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${masukPenghuni.isi?.data?.token}`,
+      'content-type': `multipart/form-data; boundary=${batas}`,
+    },
+    body: `--${batas}\r\ncontent-disposition: form-data; name="deskripsi"\r\n\r\nlampu mati sendiri\r\n--${batas}--\r\n`,
+  })
+  const laporPenghuniIsi = await laporPenghuni.json().catch(() => null)
+  periksa('penghuni tanpa kontrak 422', laporPenghuni.status === 422, `status=${laporPenghuni.status}`)
+  periksa(
+    'penghuni tanpa kontrak pesan',
+    (laporPenghuniIsi?.message || '').includes('kontrak'),
+    JSON.stringify(laporPenghuniIsi?.message),
+  )
+}
+
 if (gagal > 0) {
   console.error(`\n${gagal} pemeriksaan gagal.`)
   process.exit(1)
