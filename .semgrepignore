@@ -1,0 +1,8 @@
+# Demo seed for CI login tests: bcrypt hashes of accounts whose password is
+# literally "password" (SPEC.md demo accounts, public). Not secrets — but they
+# must stay in the seed, so the secrets rule gets this one file.
+tests-e2e/seed.sql
+
+# Offline documentation checker inherited from the Laravel original: reads
+# repo files through fixed relative paths, no untrusted input reaches it.
+tests-e2e/cek-angka-dokumen.js
