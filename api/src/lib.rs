@@ -16,6 +16,7 @@ pub mod kerusakan;
 pub mod kontrak;
 pub mod pengguna;
 pub mod penghuni;
+pub mod tagihan;
 pub mod tarif;
 pub mod usulan;
 
@@ -113,6 +114,14 @@ pub fn router(state: AppState) -> Router {
         .route("/api/kontrak", get(kontrak::index).post(kontrak::simpan))
         .route("/api/kontrak/{id}", get(kontrak::tampilkan))
         .route("/api/kontrak/{id}/akhiri", post(kontrak::akhiri))
+        // `terbitkan` (massal) harus sebelum `{id}` — kalau tidak, "terbitkan"
+        // diambil sebagai id (T4).
+        .route("/api/tagihan/terbitkan", post(tagihan::terbitkan))
+        .route("/api/tagihan", get(tagihan::index).post(tagihan::simpan))
+        .route("/api/tagihan/{id}", get(tagihan::tampilkan))
+        .route("/api/tagihan/{id}/pembayaran", post(tagihan::bayar))
+        .route("/api/tagihan/{id}/batal", post(tagihan::batal))
+        .route("/api/tagihan/{id}/maaf-denda", post(tagihan::maaf_denda))
         .with_state(state)
 }
 
