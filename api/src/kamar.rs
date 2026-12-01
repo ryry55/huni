@@ -32,7 +32,7 @@ type BarisKamar = (
 const SQL_DAFTAR: &str = "\
 SELECT k.id, k.nomor, k.tipe, k.status_huni, k.catatan, \
        ph.id AS penghuni_id, ph.nama AS penghuni_nama, \
-       ts.nilai AS tarif_nilai, ts.berlaku_dari AS tarif_berlaku, \
+       ts.nilai::text AS tarif_nilai, ts.berlaku_dari::text AS tarif_berlaku, \
        (SELECT json_agg(json_build_object('id', f.id, 'nama', f.nama, 'ikon', f.ikon) ORDER BY f.urutan) \
           FROM kamar_fasilitas kf JOIN fasilitas f ON f.id = kf.fasilitas_id WHERE kf.kamar_id = k.id) AS fasilitas, \
        (SELECT json_build_object('id', lk.id, 'deskripsi', lk.deskripsi, 'dilaporkan_pada', lk.created_at, \
