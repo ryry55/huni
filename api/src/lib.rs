@@ -8,6 +8,8 @@ pub mod auth;
 pub mod error;
 pub mod health;
 pub mod identitas;
+pub mod kamar;
+pub mod pengguna;
 
 /// The eight capabilities — closed list, CHECK-enforced in the database.
 pub const WEWENANG_SEMUA: [&str; 8] = [
@@ -41,6 +43,12 @@ pub fn router(state: AppState) -> Router {
         .route("/api/login", post(auth::masuk))
         .route("/api/logout", post(auth::keluar))
         .route("/api/me", get(auth::saya))
+        .route("/api/kamar", get(kamar::index).post(kamar::simpan))
+        .route("/api/kamar/{kamar}", get(kamar::tampilkan).put(kamar::ubah))
+        .route(
+            "/api/kamar/{kamar}/tarif-berlaku",
+            get(kamar::tarif_berlaku),
+        )
         .with_state(state)
 }
 
