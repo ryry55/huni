@@ -17,6 +17,7 @@ pub mod kebijakan;
 pub mod kerusakan;
 pub mod kontrak;
 pub mod kripto;
+pub mod pembayaran;
 pub mod pengelola;
 pub mod pengguna;
 pub mod penghuni;
@@ -171,6 +172,15 @@ pub fn router(state: AppState) -> Router {
         .route("/api/audit-log", get(audit::audit_index))
         .route("/api/penyiapan", get(audit::penyiapan))
         .route("/api/pemilik/saja", get(audit::pemilik_saja))
+        .route("/api/pembayaran", get(pembayaran::index))
+        .route("/api/pembayaran/penerima", get(pembayaran::penerima))
+        .route("/api/pembayaran/tunai-saya", get(pembayaran::tunai_saya))
+        .route("/api/rekap", get(pembayaran::rekap))
+        .route(
+            "/api/pembayaran/{id}/verifikasi",
+            post(pembayaran::verifikasi),
+        )
+        .route("/api/pembayaran/{id}/pembalik", post(pembayaran::pembalik))
         // Laravel `post_max_size = 8M`; default axum 2MB menolak unggahan
         // yang sebenarnya sah (gambar QRIS 2 MB + pembungkus multipart).
         .layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024))

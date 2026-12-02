@@ -31,7 +31,7 @@ const STATUS_BELUM_BAYAR: &str = "belum_bayar";
 
 /// Satu query: tagihan + kontrak.kamar.penghuni + total pembayaran + nama
 /// pelaku (pembatal/pemaaf). R-07 isolasi lewat WHERE, bukan setelah diambil.
-const SQL_TAGIHAN: &str = "\
+pub(crate) const SQL_TAGIHAN: &str = "\
 SELECT t.id, t.kontrak_id, t.periode::text, t.pokok::bigint, t.jatuh_tempo::text, t.status, \
        t.terbit_pada::text, t.total_final::text, \
        t.denda_dimaafkan::bigint, t.alasan_maaf_denda, t.denda_dimaafkan_pada::text, \
@@ -52,7 +52,7 @@ LEFT JOIN penghuni p ON p.id = ko.penghuni_id \
 /// Semua kolom TagihanResource yang bukan relasi berat; rincian dan pembayaran
 /// diambil terpisah (index tidak memuat pembayaran — whenLoaded).
 #[derive(sqlx::FromRow, Clone)]
-struct BarisTagihan {
+pub(crate) struct BarisTagihan {
     id: i64,
     kontrak_id: i64,
     periode: String,
@@ -99,7 +99,7 @@ fn tanggal(s: &str) -> NaiveDate {
     NaiveDate::parse_from_str(s, "%Y-%m-%d").expect("tanggal dari basis data valid")
 }
 
-fn hari_ini() -> NaiveDate {
+pub(crate) fn hari_ini() -> NaiveDate {
     // shortcut: timezone server vs Asia/Jakarta — selisih hari bisa meleset
     // pada jam 00:00–07:00 WIB; upgrade saat PR demo/simulasi tanggal.
     chrono::Utc::now().date_naive()
@@ -109,7 +109,7 @@ fn demo_mode() -> bool {
     std::env::var("DEMO_MODE").ok().as_deref() == Some("1")
 }
 
-fn format_rp(n: i64) -> String {
+pub(crate) fn format_rp(n: i64) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, c) in s.chars().rev().collect::<Vec<_>>().into_iter().enumerate() {
@@ -198,18 +198,18 @@ fn parameter_dari(d: &DendaTerpilih) -> billing::ParameterDenda {
 }
 
 /// Hasil hitung denda — field `denda_ringkas` TagihanResource.
-struct HasilDendaTagihan {
-    tipe: String,
-    masa_tenggang: i64,
-    hari_terlambat: i64,
-    hari_denda: i64,
-    denda: i64,
-    denda_sebelum_maaf: i64,
-    dimaafkan: i64,
-    plafon: Option<i64>,
-    sisa_hari_ke_plafon: Option<i64>,
-    berhenti: bool,
-    alasan_berhenti: String,
+pub(crate) struct HasilDendaTagihan {
+    pub tipe: String,
+    pub masa_tenggang: i64,
+    pub hari_terlambat: i64,
+    pub hari_denda: i64,
+    pub denda: i64,
+    pub denda_sebelum_maaf: i64,
+    pub dimaafkan: i64,
+    pub plafon: Option<i64>,
+    pub sisa_hari_ke_plafon: Option<i64>,
+    pub berhenti: bool,
+    pub alasan_berhenti: String,
 }
 
 /// `tanggalPokokLunas` — window SUM tanggal berurutan; null bila belum
@@ -243,7 +243,7 @@ async fn tanggal_pokok_lunas(
 }
 
 /// PenghitungDenda parity — denda pada "hari ini" (D3: selisih hari eksak).
-async fn hitung_denda_tagihan(
+pub(crate) async fn hitung_denda_tagihan(
     db: &sqlx::PgPool,
     r: &BarisTagihan,
     hari_ini: NaiveDate,
@@ -332,7 +332,7 @@ fn parse_json(teks: Option<&str>) -> Value {
 
 /// timestamp(0) "2027-03-01 09:00:00" → ISO 8601 Jakarta; teks bertoffset
 /// (timestamptz) digeser ke +07:00.
-fn iso(teks: Option<&str>) -> Option<String> {
+pub(crate) fn iso(teks: Option<&str>) -> Option<String> {
     let t = teks?;
     if let Ok(n) = chrono::NaiveDateTime::parse_from_str(t, "%Y-%m-%d %H:%M:%S") {
         return Some(format!("{}+07:00", n.format("%Y-%m-%dT%H:%M:%S")));

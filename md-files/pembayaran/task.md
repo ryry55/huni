@@ -1,6 +1,6 @@
 # Task: Pembayaran — PR #12, #14, #15
 
-Satu fitur = satu task.md. Ketiga PR **menunggu implementasi**.
+Satu fitur = satu task.md. Status: **PR #14 sudah diimplementasi** (`api/src/pembayaran.rs`, tes `api/tests/pembayaran.rs`); **PR #12 dan #15 menunggu implementasi**.
 
 ## PR #12 (bayar daring Midtrans + cron) — MENUNGGU implementasi
 
@@ -124,7 +124,7 @@ Index: UNIQUE (order_id); **UNIQUE partial `(tagihan_id) WHERE status = 'menungg
 
 <!-- shortcut: huni tidak punya throttle per-rute (Laravel 120/menit) — diputuskan saat implement; naikkan ke rate limiter tower bila deploy publik. -->
 
-## PR #14 (daftar, verifikasi, pembalik, rekap) — MENUNGGU implementasi
+## PR #14 (daftar, verifikasi, pembalik, rekap) — SUDAH diimplementasi
 
 
 ### Endpoint (6)
@@ -250,7 +250,7 @@ Semua dalam auth + wajib_ganti_sandi. Catat: **pembayaran dicatat lewat endpoint
   - "Pembalikan pembayaran harus menyebutkan alasannya, supaya angka yang berkurang di rekap bisa dijelaskan."
   - "Baris ini adalah pembalik, bukan pembayaran. Pembalik tidak bisa dibalik lagi; catat pembayaran baru bila uangnya memang diterima."
   - "Pembayaran Rp 500.000 sudah dibalik sebelumnya. Satu pembayaran hanya bisa dibalik sekali." (number_format id)
-- 404: `{"message":"No query results for model [App\\Models\\Pembayaran] 999999."}`
+- 404: `{"message":"Pembayaran tidak ditemukan."}` (konvensi 404 domain huni, menggantikan `No query results for model …`).
 
 ### Aturan domain
 
@@ -290,6 +290,12 @@ Semua dalam auth + wajib_ganti_sandi. Catat: **pembayaran dicatat lewat endpoint
 2. Notifikasi: pakai infrastruktur `notifications` insert yang dipakai domain lain huni (cek modul notifikasi huni yang sudah ada / PR notifikasi; bila belum ada, tulis helper insert baris notifications di sini dan PR notifikasi #15 melengkapinya).
 3. Rekap: satu query agregat + dua query bantu (piutang, hunian).
 4. `tests/pembayaran.rs` — verbatim: 403 catatan sendiri; 422 whitespace; pembalik bertingkat; status turun; rekap bentuk; index per_page.
+
+**Catatan implementasi PR #14**:
+- Notifikasi `pembayaran.diverifikasi` ditulis langsung ke tabel `notifications` (data in-app persis NotifikasiKos). Penyaringan preferensi kanal belum ada dan diserahkan ke PR #16; selama belum ada baris preferensi, bawaannya sama dengan menulis langsung.
+- Respons verifikasi memuat `penghuni_nama`/`kamar_nomor`/`tagihan_periode` karena controller Laravel mengakses `$pembayaran->tagihan` untuk notifikasi, sehingga relasinya termuat sebelum resource dibuat (spesifikasi awal "tagihan TIDAK dimuat" tidak sesuai perilaku aktual).
+- `POST /pembayaran/{id}/verifikasi` memakai urutan Laravel: 404 binding → 422 validasi FormRequest → 403 catatan sendiri.
+- Tabel `pembayaran` append-only; tes memakai tanggal unik dan tidak membersihkan barisnya.
 
 ### Acceptance
 
