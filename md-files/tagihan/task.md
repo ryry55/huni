@@ -1,4 +1,6 @@
-# PR #7 — Tagihan prorata (R-01) + pembayaran, pembatalan, pemaafan denda
+# Task: Tagihan — PR #7, #11 (denda)
+
+Satu fitur = satu task.md. Status: **PR #7 sudah diimplementasi**; **PR #11-bagian denda (`GET /tagihan/{id}/denda`) menunggu implementasi**. (Bagian audit-log & penyiapan dari PR #11 asli ada di fitur `audit-penyiapan`.)
 
 ## Endpoint (7)
 
@@ -12,7 +14,7 @@
 | 6 | `POST /api/tagihan/{id}/batal` | `terbitkan_tagihan` | Batalkan (alasan 5-500); 422 bila sudah menerima uang |
 | 7 | `POST /api/tagihan/{id}/maaf-denda` | `peran:pemilik` | Pemaafan denda; jumlah 0 = tarik pemaafan |
 
-`GET /tagihan/{id}/denda` (DendaController) ditunda ke PR laporan/lain — resource bentuknya mirip `denda_ringkas` TagihanResource dan layar Tagihan memakai field tagihan, bukan endpoint itu (lihat keputusan D6).
+`GET /tagihan/{id}/denda` (DendaController) ada di bagian **PR #11-bagian denda** di bawah — resource bentuknya mirip `denda_ringkas` TagihanResource dan layar Tagihan memakai field tagihan, bukan endpoint itu (lihat keputusan D6).
 
 ## Keputusan
 
@@ -87,3 +89,43 @@ Nama bulan label: Januari…Desember (Laravel translatedFormat('F Y')).
 - Smoke block 12 (+20 pemeriksaan)
 
 Bertumpuk di `fitur/penghuni-kontrak` (PR #6).
+
+## PR #11-bagian denda — `GET /api/tagihan/{id}/denda` — MENUNGGU implementasi
+
+Dipindahkan dari task audit-penyiapan (denda = domain tagihan, bukan audit).
+
+### Endpoint (1)
+
+| # | Endpoint | Middleware | Catatan |
+|---|----------|------------|---------|
+| 1 | `GET /api/tagihan/{id}/denda` | auth (pintu bersama pemilik+pengelola+penghuni, scope `terlihatOleh`) | 19 field `HasilDenda::toArray()`; tagihan orang lain → 404 |
+
+### Bentuk respons
+
+Bentuk `HasilDenda::toArray()` — 19 field urutan persis:
+```json
+{"data": {
+  "tipe": "persen_harian", "bentuk": "persen", "berjalan": true,
+  "pokok": 1500000, "jatuh_tempo": "2026-10-15", "tanggal_acuan": "2026-11-21",
+  "hari_terlambat": 37, "masa_tenggang": 7, "hari_denda": 30,
+  "denda": 450000, "denda_sebelum_maaf": 450000, "dimaafkan": 0, "ada_pemaafan": false,
+  "plafon": 450000, "sisa_hari_ke_plafon": 0, "total": 1950000,
+  "status": "belum_bayar", "berhenti": false, "alasan_berhenti": ""
+}}
+```
+
+- Akses: pemilik+pengelola semua; penghuni hanya miliknya (scope `terlihatOleh`); orang lain → 404 `{"message":"No query results for model [App\\Models\\Tagihan] <id>."}`.
+- Hitung: `PenghitungDenda` yang SAMA dengan PR tagihan #7 huni (satu fungsi, jangan salin): pokok penuh; lunas/dibatalkan → denda 0 + `berhenti` + alasan "Tagihan sudah lunas."/"Tagihan dibatalkan."; pokok lunas di masa lalu → denda dibekukan pada tanggal itu (`alasan_berhenti` "Pokok tagihan sudah dibayar penuh pada {Y-m-d}, jadi denda berhenti bertambah."); `denda = max(0, denda_sebelum_maaf - dimaafkan)`; `total = pokok + denda`.
+- `plafon`/`sisa_hari_ke_plafon` null untuk nominal_tetap/tanpa_denda/persen plafon 0.
+- Rumus Kalkulator lengkap (half-up int tanpa float, persenKeRatusan, bulanTerlambat ceil, hariDenda dipatok hariHinggaPlafon) — lihat notes/denda-endpoint.md L148-158; pastikan implementasi huni PR #7 sudah sama (jika ada penyimpangan, PR ini memperbaikinya).
+- Rincian tiap field + contoh angka (tenggang, plafon tepat, nominal per bulan) di notes/denda-endpoint.md L78-106.
+
+### Langkah & acceptance (PR #11-bagian denda)
+
+1. Rute di `lib.rs`: `/api/tagihan/{id}/denda` (auth saja; scope terlihatOleh — penghuni hanya miliknya, 404).
+2. Denda: panggil penghitung denda `tagihan.rs` yang sudah ada; bentuk respons 19 field.
+3. Uji: denda bentuk 19 field + 404 penghuni + angka contoh notes (tenggang/plafon/nominal).
+
+- Denda: 19 field; angka contoh notes persis (1.500.000, 1%/hari, 30% plafon, tenggang 7: acuan 2026-10-23 → denda 15000; 2026-11-21 → 450000 = plafon).
+- Penghuni membuka denda tagihan orang lain → 404.
+- CI hijau.

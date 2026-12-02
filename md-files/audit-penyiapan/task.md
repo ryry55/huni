@@ -1,13 +1,14 @@
-# PR #11 — Log audit baca, status penyiapan, denda tagihan (R-07, T9)
+# Task: Audit-penyiapan — PR #11 (log audit & status penyiapan)
 
-## Endpoint (4)
+Satu fitur = satu task.md. Status: **PR #11 menunggu implementasi**. Bagian denda dari PR #11 asli dipindah ke fitur `tagihan` (denda = domain tagihan).
+
+## Endpoint (3)
 
 | # | Endpoint | Middleware | Catatan |
 |---|----------|------------|---------|
 | 1 | `GET /api/audit-log` | `wewenang:baca_audit` | 5 filter query; order `dibuat_pada` DESC, `id` DESC; `limit` batas; meta jumlah/batas/dipotong |
 | 2 | `GET /api/penyiapan` | `peran:pemilik,pengelola` (tanpa wewenang) | Hitung dari data, bukan penanda — bentuk `StatusPenyiapan::susun()` |
 | 3 | `GET /api/pemilik/saja` | `peran:pemilik` | `{"data":{"pesan":"Hanya pemilik yang bisa membaca ini."}}` 200 |
-| 4 | `GET /api/tagihan/{id}/denda` | auth (pintu bersama pemilik+pengelola+penghuni, scope `terlihatOleh`) | 19 field `HasilDenda::toArray()`; tagihan orang lain → 404 |
 
 ## Bentuk respons
 
@@ -75,26 +76,6 @@ Bentuk langkah: `kunci`, `judul`, `keterangan`, `selesai`, `wajib`, `rincian` (n
 - `penghuni.selesai` = `Penghuni::exists()` (penghuni TIDAK wajib — WAJIB = [kebijakan, kamar, tarif, rekening]).
 - `selesai` = keempat wajib selesai; `jumlah_selesai` = hitungan wajib yang selesai; `jumlah_wajib` = 4.
 
-### denda tagihan (`GET /tagihan/{id}/denda`)
-
-Bentuk `HasilDenda::toArray()` — 19 field urutan persis:
-```json
-{"data": {
-  "tipe": "persen_harian", "bentuk": "persen", "berjalan": true,
-  "pokok": 1500000, "jatuh_tempo": "2026-10-15", "tanggal_acuan": "2026-11-21",
-  "hari_terlambat": 37, "masa_tenggang": 7, "hari_denda": 30,
-  "denda": 450000, "denda_sebelum_maaf": 450000, "dimaafkan": 0, "ada_pemaafan": false,
-  "plafon": 450000, "sisa_hari_ke_plafon": 0, "total": 1950000,
-  "status": "belum_bayar", "berhenti": false, "alasan_berhenti": ""
-}}
-```
-
-- Akses: pemilik+pengelola semua; penghuni hanya miliknya (scope `terlihatOleh`); orang lain → 404 `{"message":"No query results for model [App\\Models\\Tagihan] <id>."}`.
-- Hitung: `PenghitungDenda` yang SAMA dengan PR tagihan #7 huni (satu fungsi, jangan salin): pokok penuh; lunas/dibatalkan → denda 0 + `berhenti` + alasan "Tagihan sudah lunas."/"Tagihan dibatalkan."; pokok lunas di masa lalu → denda dibekukan pada tanggal itu (`alasan_berhenti` "Pokok tagihan sudah dibayar penuh pada {Y-m-d}, jadi denda berhenti bertambah."); `denda = max(0, denda_sebelum_maaf - dimaafkan)`; `total = pokok + denda`.
-- `plafon`/`sisa_hari_ke_plafon` null untuk nominal_tetap/tanpa_denda/persen plafon 0.
-- Rumus Kalkulator lengkap (half-up int tanpa float, persenKeRatusan, bulanTerlambat ceil, hariDenda dipatok hariHinggaPlafon) — lihat notes/denda-endpoint.md L148-158; pastikan implementasi huni PR #7 sudah sama (jika ada penyimpangan, PR ini memperbaikinya).
-- Rincian tiap field + contoh angka (tenggang, plafon tepat, nominal per bulan) di notes/denda-endpoint.md L78-106.
-
 ## Validasi audit-log (inline, pesan standar Laravel)
 
 - `entitas`: nullable string max:40
@@ -112,10 +93,9 @@ id bigint PK; aktor_id bigint NULL; aktor_nama varchar(255) NULL; aksi varchar(2
 ## Langkah
 
 1. `api/src/audit.rs` — endpoint audit-log (5 filter + meta) + penyiapan + pemilik/saja.
-2. Rute di `lib.rs`: `/api/audit-log` (wewenang baca_audit), `/api/penyiapan` (peran:pemilik,pengelola), `/api/pemilik/saja` (peran:pemilik), `/api/tagihan/{id}/denda` (auth saja; scope terlihatOleh — penghuni hanya miliknya, 404).
+2. Rute di `lib.rs`: `/api/audit-log` (wewenang baca_audit), `/api/penyiapan` (peran:pemilik,pengelola), `/api/pemilik/saja` (peran:pemilik).
 3. Penyiapan memakai kueri: kamar+tarifTerakhir (order nomor), rekening aktif count, penghuni exists, kebijakan `tipeYangKurang(awal bulan ini)` — gunakan helper penyelesai kebijakan huni yang sudah ada (PR tarif-kebijakan).
-4. Denda: panggil penghitung denda `tagihan.rs` yang sudah ada; bentuk respons 19 field.
-5. `tests/audit_penyiapan.rs` — filter kombinasi; batas & dipotong; penyiapan bentuk lengkap 5 langkah verbatim; penghuni tidak wajib; pemilik/saja; denda bentuk 19 field + 404 penghuni + angka contoh notes (tenggang/plafon/nominal).
+4. `tests/audit_penyiapan.rs` — filter kombinasi; batas & dipotong; penyiapan bentuk lengkap 5 langkah verbatim; penghuni tidak wajib; pemilik/saja.
 
 ## Acceptance
 
@@ -124,6 +104,4 @@ id bigint PK; aktor_id bigint NULL; aktor_nama varchar(255) NULL; aksi varchar(2
 - Penyiapan: 5 langkah, string verbatim di atas, `selesai` hanya menghitung 4 wajib.
 - Kos baru (tanpa apa pun): semua rincian "belum" persis + `selesai: false`, `jumlah_selesai: 0`.
 - Kebijakan dicek terhadap awal bulan ini, bukan hari ini.
-- Denda: 19 field; angka contoh notes persis (1.500.000, 1%/hari, 30% plafon, tenggang 7: acuan 2026-10-23 → denda 15000; 2026-11-21 → 450000 = plafon).
-- Penghuni membuka denda tagihan orang lain → 404.
 - CI hijau.
