@@ -136,7 +136,7 @@ fn validasi(bodi: &Value) -> Result<HasilValidasi, (StatusCode, Json<Value>)> {
     Ok((nama, email, no_hp))
 }
 
-fn email_sah(s: &str) -> bool {
+pub(crate) fn email_sah(s: &str) -> bool {
     let Some((lokal, domain)) = s.split_once('@') else {
         return false;
     };
@@ -441,11 +441,11 @@ pub async fn kirim_ulang_aktivasi(
 }
 
 /// Sandi acak 64 karakter yang tidak diketahui siapa pun (PembuatAkun).
-fn sandi_acak() -> String {
+pub(crate) fn sandi_acak() -> String {
     bcrypt::hash(token_acak(), 12).unwrap()
 }
 
-fn token_acak() -> String {
+pub(crate) fn token_acak() -> String {
     // 64 karakter hex dari 32 byte acak — padanan Str::random(64).
     use std::fmt::Write;
     let mut b = [0u8; 32];
@@ -457,7 +457,7 @@ fn token_acak() -> String {
     out
 }
 
-fn hash_sha256(s: &str) -> String {
+pub(crate) fn hash_sha256(s: &str) -> String {
     use sha2::{Digest, Sha256};
     let mut h = Sha256::new();
     h.update(s.as_bytes());

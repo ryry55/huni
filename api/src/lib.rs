@@ -14,6 +14,7 @@ pub mod kamar;
 pub mod kebijakan;
 pub mod kerusakan;
 pub mod kontrak;
+pub mod pengelola;
 pub mod pengguna;
 pub mod penghuni;
 pub mod tagihan;
@@ -110,6 +111,20 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/penghuni/{id}/kirim-ulang-aktivasi",
             post(penghuni::kirim_ulang_aktivasi),
+        )
+        .route(
+            "/api/pengelola",
+            get(pengelola::index).post(pengelola::simpan),
+        )
+        .route(
+            "/api/pengelola/{id}",
+            get(pengelola::tampilkan)
+                .put(pengelola::ubah)
+                .delete(pengelola::hapus),
+        )
+        .route(
+            "/api/pengelola/{id}/kirim-ulang-aktivasi",
+            post(pengelola::kirim_ulang_aktivasi),
         )
         .route("/api/kontrak", get(kontrak::index).post(kontrak::simpan))
         .route("/api/kontrak/{id}", get(kontrak::tampilkan))

@@ -1,4 +1,6 @@
-# PR #8 — Akun pengelola & wewenang (T24, T27, T28)
+# Task: Pengelola — PR #8
+
+Status: **sudah diimplementasi** (`api/src/pengelola.rs`, tes `api/tests/pengelola.rs`).
 
 ## Endpoint (6)
 
@@ -41,7 +43,7 @@ Semua non-index: `pastikanPengelola` → 404 (status 404 via ValidationException
 
 **meta di store/update/kirim-ulang**: `tautan_aktivasi_terkirim` (bool: kirim email gagal → false, request tetap sukses), `email`.
 
-**destroy**: UPDATE users SET peran='penghuni', pemilik_id=NULL; DELETE kewenangan + personal_access_tokens; audit nilai_lama `{wewenang: [...]}`, nilai_baru `{peran: 'penghuni', wewenang: []}`; respons `{"data": {"id": id}}` (200).
+**destroy**: UPDATE users SET peran='penghuni', pemilik_id=NULL; DELETE kewenangan + personal_access_tokens; audit nilai_lama `{wewenang: [...]}`, nilai_baru `{peran: 'penghuni', wewenang: []}`; respons `{"data": {"pesan": "Akses pengelola dicabut. Akunnya tidak bisa mengurus kos lagi."}}` (200) — verbatim `PengelolaController::destroy`.
 
 **audit aksi**: `pengelola.tambah` / `pengelola.ubah` / `pengelola.cabut` — entitas `users`. Sengaja TANPA nama/email di nilai audit (T28).
 
@@ -65,7 +67,7 @@ Semua non-index: `pastikanPengelola` → 404 (status 404 via ValidationException
 ## Langkah
 
 1. `api/src/pengelola.rs` — 6 endpoint (pola fasilitas.rs: galat_bidang, catat_entitas, BEGIN/tx).
-2. Rute di `lib.rs` — `/api/pengelola` + `/api/pengelola/{id}` + sub-path sebelum apiResource? (Laravel: apiResource 'pengelola' penuh → index/store/show/update/destroy + `kirim-ulang-aktivasi` POST terpisah; di axum: route biasa).
+2. Rute di `lib.rs` — `/api/pengelola` + `/api/pengelola/{id}` + `POST /api/pengelola/{id}/kirim-ulang-aktivasi` (rute biasa; tidak ada tabrakan sub-path).
 3. Email aktivasi: pakai `TautanAkun` port yang sudah ada (task penghuni PR #6) — email dikirim "aman" (gagal → false) di luar tx, log warning.
 4. `tests/pengelola.rs` — store 201 + wewenang; show/update; kirim-ulang 409; destroy (peran berubah, token hilang); email ganda → 422 "Email sudah dipakai akun lain."
 
