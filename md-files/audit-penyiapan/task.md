@@ -1,6 +1,6 @@
 # Task: Audit-penyiapan — PR #11 (log audit & status penyiapan)
 
-Satu fitur = satu task.md. Status: **PR #11 menunggu implementasi**. Bagian denda dari PR #11 asli dipindah ke fitur `tagihan` (denda = domain tagihan).
+Satu fitur = satu task.md. Status: **sudah diimplementasi** (`api/src/audit.rs`, tes `api/tests/audit_penyiapan.rs`). Bagian denda dari PR #11 asli dipindah ke fitur `tagihan` (denda = domain tagihan) dan sudah diimplementasi bersama PR ini.
 
 ## Endpoint (3)
 
@@ -94,7 +94,7 @@ id bigint PK; aktor_id bigint NULL; aktor_nama varchar(255) NULL; aksi varchar(2
 
 1. `api/src/audit.rs` — endpoint audit-log (5 filter + meta) + penyiapan + pemilik/saja.
 2. Rute di `lib.rs`: `/api/audit-log` (wewenang baca_audit), `/api/penyiapan` (peran:pemilik,pengelola), `/api/pemilik/saja` (peran:pemilik).
-3. Penyiapan memakai kueri: kamar+tarifTerakhir (order nomor), rekening aktif count, penghuni exists, kebijakan `tipeYangKurang(awal bulan ini)` — gunakan helper penyelesai kebijakan huni yang sudah ada (PR tarif-kebijakan).
+3. Penyiapan memakai kueri: kamar+tarifTerakhir (order nomor), rekening aktif count, penghuni exists, kebijakan `tipeYangKurang(awal bulan ini)` — gunakan helper penyelesai kebijakan huni yang sudah ada (PR tarif-kebijakan). String dan hitungan dipisah ke `susun(&Ringkasan)` supaya keadaan kosong bisa diuji tanpa basis data.
 4. `tests/audit_penyiapan.rs` — filter kombinasi; batas & dipotong; penyiapan bentuk lengkap 5 langkah verbatim; penghuni tidak wajib; pemilik/saja.
 
 ## Acceptance
@@ -105,3 +105,8 @@ id bigint PK; aktor_id bigint NULL; aktor_nama varchar(255) NULL; aksi varchar(2
 - Kos baru (tanpa apa pun): semua rincian "belum" persis + `selesai: false`, `jumlah_selesai: 0`.
 - Kebijakan dicek terhadap awal bulan ini, bukan hari ini.
 - CI hijau.
+
+## Catatan implementasi
+
+- `susun(&Ringkasan)` menerima ringkasan data, sehingga keadaan "kos baru" diuji tanpa basis data.
+- PR ini sekaligus memperbaiki dua bug laten PR #7 yang membuat `GET /tagihan` dan `GET /tagihan/{id}` 500: `SQL_TAGIHAN` tidak memberi alias pada kolom join (`ko.id`, `ka.id`, `p.nama`, …) sehingga `BarisTagihan` tidak menemukan kolom, dan `muat_rincian`/`muat_pembayaran` mengikat `Vec<String>` ke kolom `bigint`. Tes denda sekarang juga memuat index/show.

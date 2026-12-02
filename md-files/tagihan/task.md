@@ -1,6 +1,6 @@
 # Task: Tagihan — PR #7, #11 (denda)
 
-Satu fitur = satu task.md. Status: **PR #7 sudah diimplementasi**; **PR #11-bagian denda (`GET /tagihan/{id}/denda`) menunggu implementasi**. (Bagian audit-log & penyiapan dari PR #11 asli ada di fitur `audit-penyiapan`.)
+Satu fitur = satu task.md. Status: **PR #7 sudah diimplementasi**; **PR #11-bagian denda (`GET /tagihan/{id}/denda`) sudah diimplementasi** (`api/src/tagihan.rs`, tes `api/tests/audit_penyiapan.rs`). (Bagian audit-log & penyiapan dari PR #11 asli ada di fitur `audit-penyiapan`.)
 
 ## Endpoint (7)
 
@@ -90,7 +90,7 @@ Nama bulan label: Januari…Desember (Laravel translatedFormat('F Y')).
 
 Bertumpuk di `fitur/penghuni-kontrak` (PR #6).
 
-## PR #11-bagian denda — `GET /api/tagihan/{id}/denda` — MENUNGGU implementasi
+## PR #11-bagian denda - `GET /api/tagihan/{id}/denda` - sudah diimplementasi
 
 Dipindahkan dari task audit-penyiapan (denda = domain tagihan, bukan audit).
 
@@ -114,7 +114,7 @@ Bentuk `HasilDenda::toArray()` — 19 field urutan persis:
 }}
 ```
 
-- Akses: pemilik+pengelola semua; penghuni hanya miliknya (scope `terlihatOleh`); orang lain → 404 `{"message":"No query results for model [App\\Models\\Tagihan] <id>."}`.
+- Akses: pemilik+pengelola semua; penghuni hanya miliknya (scope `terlihatOleh`); orang lain → 404 `{"message":"Tagihan tidak ditemukan."}` (konvensi 404 domain huni, menggantikan `No query results for model …`).
 - Hitung: `PenghitungDenda` yang SAMA dengan PR tagihan #7 huni (satu fungsi, jangan salin): pokok penuh; lunas/dibatalkan → denda 0 + `berhenti` + alasan "Tagihan sudah lunas."/"Tagihan dibatalkan."; pokok lunas di masa lalu → denda dibekukan pada tanggal itu (`alasan_berhenti` "Pokok tagihan sudah dibayar penuh pada {Y-m-d}, jadi denda berhenti bertambah."); `denda = max(0, denda_sebelum_maaf - dimaafkan)`; `total = pokok + denda`.
 - `plafon`/`sisa_hari_ke_plafon` null untuk nominal_tetap/tanpa_denda/persen plafon 0.
 - Rumus Kalkulator lengkap (half-up int tanpa float, persenKeRatusan, bulanTerlambat ceil, hariDenda dipatok hariHinggaPlafon) — lihat notes/denda-endpoint.md L148-158; pastikan implementasi huni PR #7 sudah sama (jika ada penyimpangan, PR ini memperbaikinya).
@@ -122,9 +122,9 @@ Bentuk `HasilDenda::toArray()` — 19 field urutan persis:
 
 ### Langkah & acceptance (PR #11-bagian denda)
 
-1. Rute di `lib.rs`: `/api/tagihan/{id}/denda` (auth saja; scope terlihatOleh — penghuni hanya miliknya, 404).
+1. Rute di `lib.rs`: `/api/tagihan/{id}/denda` (auth saja; scope terlihatOleh - penghuni hanya miliknya, 404).
 2. Denda: panggil penghitung denda `tagihan.rs` yang sudah ada; bentuk respons 19 field.
-3. Uji: denda bentuk 19 field + 404 penghuni + angka contoh notes (tenggang/plafon/nominal).
+3. Uji di `tests/audit_penyiapan.rs` (satu berkas dengan audit/penyiapan): 19 field, plafon, pemaafan, nominal/tanpa denda, 404 penghuni lain; sekaligus index/show tagihan karena memakai `SQL_TAGIHAN` yang sama.
 
 - Denda: 19 field; angka contoh notes persis (1.500.000, 1%/hari, 30% plafon, tenggang 7: acuan 2026-10-23 → denda 15000; 2026-11-21 → 450000 = plafon).
 - Penghuni membuka denda tagihan orang lain → 404.

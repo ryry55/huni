@@ -38,10 +38,11 @@ SELECT t.id, t.kontrak_id, t.periode::text, t.pokok::bigint, t.jatuh_tempo::text
        t.denda_dimaafkan_oleh, t.alasan_batal, t.dibatalkan_pada::text, t.dibatalkan_oleh, \
        t.tarif_terpakai::text, t.kebijakan_terpakai::text, \
        t.tarif_denda_persen::text, t.plafon_persen::text, t.masa_tenggang::int, \
-       ko.id, ka.id, ka.nomor, p.id, p.nama, p.no_hp, \
-       COALESCE((SELECT SUM(jumlah) FROM pembayaran pm WHERE pm.tagihan_id = t.id), 0)::bigint, \
-       (SELECT name FROM users WHERE id = t.dibatalkan_oleh), \
-       (SELECT name FROM users WHERE id = t.denda_dimaafkan_oleh) \
+       ko.id AS kontrak, ka.id AS kamar_id, ka.nomor AS kamar_nomor, \
+       p.id AS penghuni_id, p.nama AS penghuni_nama, p.no_hp AS penghuni_no_hp, \
+       COALESCE((SELECT SUM(jumlah) FROM pembayaran pm WHERE pm.tagihan_id = t.id), 0)::bigint AS total_dibayar, \
+       (SELECT name FROM users WHERE id = t.dibatalkan_oleh) AS dibatalkan_oleh_nama, \
+       (SELECT name FROM users WHERE id = t.denda_dimaafkan_oleh) AS denda_dimaafkan_oleh_nama \
 FROM tagihan t \
 JOIN kontrak ko ON ko.id = t.kontrak_id \
 LEFT JOIN kamar ka ON ka.id = ko.kamar_id \
@@ -418,7 +419,7 @@ async fn muat_rincian(
     if rows.is_empty() {
         return Ok(Vec::new());
     }
-    let ids: Vec<String> = rows.iter().map(|r| r.id.to_string()).collect();
+    let ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
     let riwayat: Vec<(i64, i64, String, String, i16)> = sqlx::query_as(
         "SELECT tagihan_id, id, nama, nilai::text, urutan FROM tagihan_rincian \
          WHERE tagihan_id = ANY($1) ORDER BY tagihan_id, urutan",
@@ -460,7 +461,7 @@ async fn muat_pembayaran(
     if rows.is_empty() {
         return Ok(Vec::new());
     }
-    let ids: Vec<String> = rows.iter().map(|r| r.id.to_string()).collect();
+    let ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
     let riwayat: Vec<BarisPembayaran> = sqlx::query_as(
         "SELECT pm.id, pm.tagihan_id, pm.jumlah::text, pm.tanggal_pembayaran::text, \
                 pm.catatan, pm.created_at::text, pm.metode, pm.referensi, \
@@ -1285,6 +1286,48 @@ pub async fn tampilkan(
     )
     .await;
     Ok((StatusCode::OK, Json(json!({ "data": data }))).into_response())
+}
+
+/// GET /api/tagihan/{id}/denda — HasilDenda::toArray(), 19 field.
+///
+/// Dipisah dari resource tagihan karena denda satu-satunya angka yang berubah
+/// sendiri seiring waktu; keberadaan tagihan orang lain tetap 404 (R-07).
+pub async fn denda(
+    State(state): State<AppState>,
+    pengguna: Pengguna,
+    Path(id): Path<i64>,
+) -> Result<impl IntoResponse, (StatusCode, Json<Value>)> {
+    let row = ambil_terlihat(&state, &pengguna, id).await?;
+    let hari = hari_ini();
+    let h = hitung_denda_tagihan(&state.db, &row, hari).await;
+    let bentuk = bentuk_denda(&row).bentuk();
+
+    Ok((
+        StatusCode::OK,
+        Json(json!({
+            "data": {
+                "tipe": h.tipe,
+                "bentuk": bentuk,
+                "berjalan": bentuk == "persen",
+                "pokok": row.pokok,
+                "jatuh_tempo": row.jatuh_tempo,
+                "tanggal_acuan": hari.to_string(),
+                "hari_terlambat": h.hari_terlambat,
+                "masa_tenggang": h.masa_tenggang,
+                "hari_denda": h.hari_denda,
+                "denda": h.denda,
+                "denda_sebelum_maaf": h.denda_sebelum_maaf,
+                "dimaafkan": h.dimaafkan,
+                "ada_pemaafan": h.dimaafkan > 0,
+                "plafon": h.plafon,
+                "sisa_hari_ke_plafon": h.sisa_hari_ke_plafon,
+                "total": row.pokok + h.denda,
+                "status": row.status,
+                "berhenti": h.berhenti,
+                "alasan_berhenti": h.alasan_berhenti
+            }
+        })),
+    ))
 }
 
 async fn ambil_terlihat(

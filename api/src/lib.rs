@@ -5,6 +5,7 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
 pub mod aturan;
+pub mod audit;
 pub mod auth;
 pub mod billing;
 pub mod error;
@@ -166,6 +167,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/tagihan/{id}/pembayaran", post(tagihan::bayar))
         .route("/api/tagihan/{id}/batal", post(tagihan::batal))
         .route("/api/tagihan/{id}/maaf-denda", post(tagihan::maaf_denda))
+        .route("/api/tagihan/{id}/denda", get(tagihan::denda))
+        .route("/api/audit-log", get(audit::audit_index))
+        .route("/api/penyiapan", get(audit::penyiapan))
+        .route("/api/pemilik/saja", get(audit::pemilik_saja))
         // Laravel `post_max_size = 8M`; default axum 2MB menolak unggahan
         // yang sebenarnya sah (gambar QRIS 2 MB + pembungkus multipart).
         .layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024))
