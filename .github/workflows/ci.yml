@@ -24,6 +24,9 @@ jobs:
           --health-retries 12
     env:
       DATABASE_URL: postgres://huni:huni@localhost:5432/huni_test
+      # Kunci uji tetap (bukan rahasia): fixture kripto.rs memakainya, dan
+      # handler perangkat menolak menulis sandi tanpa APP_KEY.
+      APP_KEY: base64:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
     steps:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
@@ -93,6 +96,7 @@ jobs:
           --health-retries 12
     env:
       DATABASE_URL: postgres://huni:huni@localhost:5432/huni_test
+      APP_KEY: base64:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
     steps:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca

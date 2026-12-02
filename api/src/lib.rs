@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
+pub mod aturan;
 pub mod auth;
 pub mod billing;
 pub mod error;
@@ -14,9 +15,11 @@ pub mod kamar;
 pub mod kebijakan;
 pub mod kerusakan;
 pub mod kontrak;
+pub mod kripto;
 pub mod pengelola;
 pub mod pengguna;
 pub mod penghuni;
+pub mod perangkat;
 pub mod rekening;
 pub mod tagihan;
 pub mod tarif;
@@ -84,6 +87,7 @@ pub fn router(state: AppState) -> Router {
             "/api/penghuni/laporan-kerusakan",
             get(kerusakan::index_penghuni).post(kerusakan::simpan_penghuni),
         )
+        .route("/api/penghuni/perangkat", get(perangkat::index_penghuni))
         .route("/api/lampiran-kerusakan/{id}", get(kerusakan::lampiran))
         .route(
             "/api/tarif",
@@ -137,6 +141,20 @@ pub fn router(state: AppState) -> Router {
                 .delete(rekening::hapus),
         )
         .route("/api/rekening/{id}/gambar", get(rekening::gambar))
+        .route(
+            "/api/perangkat",
+            get(perangkat::index).post(perangkat::simpan),
+        )
+        .route(
+            "/api/perangkat/{id}",
+            axum::routing::put(perangkat::ubah).delete(perangkat::hapus),
+        )
+        .route("/api/perangkat/{id}/sandi", get(perangkat::sandi))
+        .route("/api/aturan", get(aturan::index).post(aturan::simpan))
+        .route(
+            "/api/aturan/{id}",
+            axum::routing::put(aturan::ubah).delete(aturan::hapus),
+        )
         .route("/api/kontrak", get(kontrak::index).post(kontrak::simpan))
         .route("/api/kontrak/{id}", get(kontrak::tampilkan))
         .route("/api/kontrak/{id}/akhiri", post(kontrak::akhiri))

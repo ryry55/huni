@@ -1,6 +1,6 @@
 # Task: Kamar — PR #3, #4, #10
 
-Satu fitur = satu task.md. Status: **PR #3 dan #4 sudah diimplementasi**; **PR #10 menunggu implementasi**. Spesifikasi tiap PR di bawah dipertahankan sebagai referensi.
+Satu fitur = satu task.md. Status: **PR #3, #4, dan #10 sudah diimplementasi**. Spesifikasi tiap PR di bawah dipertahankan sebagai referensi.
 
 ## PR #3 (kamar master) — sudah diimplementasi
 
@@ -120,7 +120,9 @@ Delegasi berdiri seperti skeleton/PR#15. Rekomendasi:
 - Penghuni tanpa kontrak → 422 pesan.
 - CI hijau di PR.
 
-## PR #10 (perangkat & aturan) — MENUNGGU implementasi
+## PR #10 (perangkat & aturan) — sudah diimplementasi
+
+Modul: `api/src/perangkat.rs`, `api/src/aturan.rs`, `api/src/kripto.rs`. Tes: `api/tests/perangkat_aturan.rs`.
 
 
 ### Endpoint (10)
@@ -192,7 +194,7 @@ Delegasi berdiri seperti skeleton/PR#15. Rekomendasi:
 - `aktif`: sometimes boolean
 - `urutan`: sometimes integer min:0 max:65535 — "Urutan harus angka bulat."
 
-Default store: `jenis` kosong → `wifi`; `aktif` absen → `true`; `urutan` absen → 0; `lokasi`/`nama_pengguna`/`sandi`/`catatan` kosong → NULL.
+Default store: `jenis` absen → `wifi` (kunci `""`/null ditolak validasi `string`); `aktif` absen → `true`; `urutan` absen → 0; `lokasi`/`nama_pengguna`/`sandi`/`catatan` kosong → NULL.
 
 ### Validasi (SimpanAturanRequest) — pesan verbatim
 
@@ -203,7 +205,7 @@ Default store: `jenis` kosong → `wifi`; `aktif` absen → `true`; `urutan` abs
 - `aktif`: sometimes boolean
 - `urutan`: sometimes integer min:0 max:65535
 
-Default store aturan: `kategori` kosong → `umum` (default kolom); `aktif` absen → `true` (default kolom); `urutan` absen → 0.
+Default store aturan: `kategori` absen → `umum` (default kolom; kunci `""` ditolak `string`); `aktif` absen → `true` (default kolom); `urutan` absen → 0.
 
 ### Bentuk domain
 
@@ -222,12 +224,12 @@ Default store aturan: `kategori` kosong → `umum` (default kolom); `aktif` abse
 - `perangkat`: id bigint PK; jenis varchar(20) NOT NULL DEFAULT 'wifi' + CHECK (wifi|cctv|rfid|lainnya); nama varchar(60) NOT NULL; lokasi varchar(80) NULL; nama_pengguna varchar(80) NULL; sandi text NULL (encrypted cast — Laravel Crypt encrypt/decrypt); catatan varchar(200) NULL; aktif bool NOT NULL DEFAULT true; urutan smallint NOT NULL DEFAULT 0.
 - `aturan_kos`: id bigint PK; judul varchar(120) NOT NULL; isi text NOT NULL; kategori varchar(40) NOT NULL DEFAULT 'umum'; sanksi varchar(200) NULL; aktif bool NOT NULL DEFAULT true; urutan smallint NOT NULL DEFAULT 0.
 
-**Enkripsi sandi**: Laravel cast `encrypted` memakai APP_KEY Crypt. Huni (Rust) perlu mekanisme encrypt-atas-kolom sendiri — gunakan AES-256-GCM yang kompatibel, tulis  HMAC kompatibilitas, tulis format base64 Laravel (`eyJpdiI6…` JSON {iv, value, tag, mac} base64). **PERIKSA implementasi**: Huni belum punya modul ini; perlu crate `aes-gcm`/`base64` + kunci dari env. Sandi lama yang ditulis Laravel harus tetap terbaca.
+**Enkripsi sandi**: kolom `sandi` memakai cast `encrypted` Laravel. Laravel di proyek ini memakai cipher **AES-256-CBC** (bukan GCM): payload `base64({"iv":base64,"value":base64,"mac":hex-hmac-sha256,"tag":""})`, MAC = `hash_hmac('sha256', iv.value, APP_KEY)`; nilai dienkripsi tanpa PHP `serialize` (cast memanggil `encrypt($value, false)`). Huni menerapkannya di `api/src/kripto.rs` dengan `aes` + `cbc` + `hmac`; `APP_KEY` menerima bentuk `base64:…` maupun 32 karakter mentah. Tanpa `APP_KEY` yang sah, menulis/membaca sandi = 500, tidak pernah jatuh ke teks biasa. Fixture Laravel (dibuat PHP) dan known-answer dengan IV tetap diuji di `kripto.rs`; nilai yang ditulis huni juga diverifikasi bisa didekripsi Laravel. `APP_KEY` wajib diset di environment deploy dan CI (`ci.yml` memakai kunci uji tetap).
 
 ### Langkah
 
 1. `api/src/perangkat.rs` + `api/src/aturan.rs` — 10 endpoint; pola tagihan.rs (`galat_bidang`, `catat_entitas`, tx).
-2. Enkripsi sandi kompatibel Laravel `encrypted` cast (AES-GCM + format JSON base64 Laravel, APP_KEY dari env).
+2. `api/src/kripto.rs` — enkripsi AES-256-CBC + HMAC hex kompatibel Laravel (APP_KEY dari env).
 3. Rute di `lib.rs`: index+sandi (pemilik,pengelola), store/update/destroy (wewenang kelola_kamar), indexPenghuni (penghuni auth), aturan index (pemilik,pengelola), aturan store/update/destroy (wewenang kelola_kamar).
 4. `tests/perangkat_aturan.rs` — validasi; sandi tidak pernah di index/audit; sandi endpoint; penghuni tanpa kontrak → []; diff-based audit; `ada_sandi` benar untuk sandi '' vs null.
 

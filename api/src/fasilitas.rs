@@ -240,7 +240,7 @@ pub async fn hapus(
         "fasilitas.hapus",
         id,
         Some(json!({ "nama": nama, "ikon": ikon, "urutan": urutan })),
-        &json!({}),
+        &Value::Null,
     )
     .await?;
     tx.commit().await.map_err(galat_server)?;
@@ -408,7 +408,9 @@ pub(crate) async fn catat_entitas(
     .bind(entitas)
     .bind(entitas_id)
     .bind(nilai_lama)
-    .bind(nilai_baru)
+    // PHP null = SQL NULL. Value::Null dipakai pemanggil untuk "tidak ada
+    // nilai baru" (hapus), dan jsonb 'null' akan tampil beda dari SQL NULL.
+    .bind((!nilai_baru.is_null()).then_some(nilai_baru))
     .execute(&mut **tx)
     .await
     .map_err(galat_server)?;

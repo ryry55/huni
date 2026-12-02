@@ -678,7 +678,7 @@ pub async fn hapus(
         "rekening",
         id,
         Some(salinan(&lama)),
-        &json!({}),
+        &Value::Null,
     )
     .await?;
     tx.commit().await.map_err(galat_server)?;

@@ -580,7 +580,7 @@ async fn rekening_hapus_audit_dan_peran() {
         .unwrap();
     assert_eq!(sisa, 0);
 
-    let (lama, baru): (Option<Value>, Value) = sqlx::query_as(
+    let (lama, baru): (Option<Value>, Option<Value>) = sqlx::query_as(
         "SELECT nilai_lama, nilai_baru FROM log_audit \
          WHERE aksi = 'rekening.hapus' AND entitas = 'rekening' AND entitas_id = $1",
     )
@@ -594,7 +594,7 @@ async fn rekening_hapus_audit_dan_peran() {
     assert_eq!(lama["nomor"], "9876543210");
     assert_eq!(lama["urutan"], 7);
     assert_eq!(lama["punya_gambar"], false);
-    assert!(baru.is_object());
+    assert_eq!(baru, None, "hapus = nilai_baru null (PHP null)");
 
     // Hapus/ubah id yang tidak ada → 404 domain.
     let (status, json) = kirim(
