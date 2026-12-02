@@ -1,4 +1,6 @@
-# PR #9 — Rekening & gambar QRIS tujuan pembayaran (REV-UI-05)
+# Task: Rekening & gambar QRIS tujuan pembayaran — PR #9
+
+Status: **sudah diimplementasi** (`api/src/rekening.rs`, tes `api/tests/rekening.rs`).
 
 ## Endpoint (5)
 
@@ -11,6 +13,8 @@
 | 5 | `GET /api/rekening/{id}/gambar` | auth saja (semua peran, DI DALAM `WajibGantiSandi`) | Penghuni + non-aktif → 404; tanpa gambar → 404; sukses = bytes + header keamanan |
 
 Rute `gambar` terdaftar di luar grup peran (hanya auth + WajibGantiSandi) karena semua peran memanggilnya; penyaringan rekening mana yang boleh dibaca dilakukan di controller: **penghuni hanya boleh rekening aktif**.
+
+`PUT /api/rekening/{id}` juga menerima `POST + _method=PUT`: SPA mengirim unggahan berkas lewat `POST` dengan `_method`, karena PHP tidak mengurai badan multipart pada PUT. Handler yang sama menangani keduanya.
 
 ## Resource: RekeningResource
 
@@ -110,7 +114,7 @@ id bigint PK; jenis varchar(20) NOT NULL DEFAULT 'transfer'; nama varchar(60) NO
 
 1. `api/src/rekening.rs` — 5 endpoint; pola tagihan.rs (`galat_bidang`, `catat_entitas` dari fasilitas.rs, tx).
 2. Tulis bytea via `decode($1,'base64')`; baca via `SELECT gambar FROM rekening WHERE id=$1`.
-3. Rute di `lib.rs`: index (pemilik,pengelola), store/update/destroy (pemilik), gambar (auth saja, di dalam gate `wajib_ganti_sandi` yang sudah ada di pengguna.rs).
+3. Rute di `lib.rs`: index (pemilik,pengelola), store/update/destroy (pemilik), gambar (auth saja, di dalam gate `wajib_ganti_sandi` yang sudah ada di pengguna.rs). Daftarkan `POST /api/rekening/{id}` untuk `_method=PUT`; naikkan `DefaultBodyLimit` ke 8 MB (sama dengan `post_max_size` Laravel) supaya gambar 2 MB tidak dijawab 413 oleh axum.
 4. `tests/rekening.rs` — validasi; transfer+gambar → 422 verbatim; gambar header; penghuni non-aktif → 404; `?aktif=1`; hapus_gambar; audit 3 aksi.
 
 ## Acceptance

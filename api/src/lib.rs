@@ -17,6 +17,7 @@ pub mod kontrak;
 pub mod pengelola;
 pub mod pengguna;
 pub mod penghuni;
+pub mod rekening;
 pub mod tagihan;
 pub mod tarif;
 pub mod usulan;
@@ -126,6 +127,16 @@ pub fn router(state: AppState) -> Router {
             "/api/pengelola/{id}/kirim-ulang-aktivasi",
             post(pengelola::kirim_ulang_aktivasi),
         )
+        .route("/api/rekening", get(rekening::index).post(rekening::simpan))
+        // POST ikut didaftarkan: SPA mengirim berkas lewat POST +
+        // `_method=PUT` karena PHP tidak mengurai multipart pada PUT.
+        .route(
+            "/api/rekening/{id}",
+            axum::routing::put(rekening::ubah)
+                .post(rekening::ubah)
+                .delete(rekening::hapus),
+        )
+        .route("/api/rekening/{id}/gambar", get(rekening::gambar))
         .route("/api/kontrak", get(kontrak::index).post(kontrak::simpan))
         .route("/api/kontrak/{id}", get(kontrak::tampilkan))
         .route("/api/kontrak/{id}/akhiri", post(kontrak::akhiri))
@@ -137,6 +148,9 @@ pub fn router(state: AppState) -> Router {
         .route("/api/tagihan/{id}/pembayaran", post(tagihan::bayar))
         .route("/api/tagihan/{id}/batal", post(tagihan::batal))
         .route("/api/tagihan/{id}/maaf-denda", post(tagihan::maaf_denda))
+        // Laravel `post_max_size = 8M`; default axum 2MB menolak unggahan
+        // yang sebenarnya sah (gambar QRIS 2 MB + pembungkus multipart).
+        .layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024))
         .with_state(state)
 }
 
