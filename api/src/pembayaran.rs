@@ -27,7 +27,7 @@ const METODE: [(&str, &str); 4] = [
     ("gateway", "Payment gateway"),
 ];
 
-fn metode_label(metode: Option<&str>) -> String {
+pub(crate) fn metode_label(metode: Option<&str>) -> String {
     match metode {
         None => "Tidak tercatat".to_string(),
         Some(m) => METODE
@@ -353,7 +353,7 @@ pub async fn rekap(
 /// (metode, sumber, diterima_oleh, transaksi, transaksi_pembalik, jumlah, jumlah_pembalik)
 type BarisRekap = (Option<String>, String, Option<i64>, i64, i64, i64, i64);
 
-async fn susun_rekap(
+pub(crate) async fn susun_rekap(
     state: &AppState,
     dari: NaiveDate,
     sampai: NaiveDate,

@@ -25,6 +25,7 @@ pub mod perangkat;
 pub mod rekening;
 pub mod tagihan;
 pub mod tarif;
+pub mod tunggakan;
 pub mod usulan;
 
 /// The eight capabilities — closed list, CHECK-enforced in the database.
@@ -181,6 +182,10 @@ pub fn router(state: AppState) -> Router {
             post(pembayaran::verifikasi),
         )
         .route("/api/pembayaran/{id}/pembalik", post(pembayaran::pembalik))
+        .route("/api/tunggakan", get(tunggakan::index))
+        .route("/api/ekspor/rekap", get(tunggakan::ekspor_rekap))
+        .route("/api/ekspor/tunggakan", get(tunggakan::ekspor_tunggakan))
+        .route("/api/ekspor/pembayaran", get(tunggakan::ekspor_pembayaran))
         // Laravel `post_max_size = 8M`; default axum 2MB menolak unggahan
         // yang sebenarnya sah (gambar QRIS 2 MB + pembungkus multipart).
         .layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024))

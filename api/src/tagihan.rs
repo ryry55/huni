@@ -53,12 +53,12 @@ LEFT JOIN penghuni p ON p.id = ko.penghuni_id \
 /// diambil terpisah (index tidak memuat pembayaran — whenLoaded).
 #[derive(sqlx::FromRow, Clone)]
 pub(crate) struct BarisTagihan {
-    id: i64,
+    pub(crate) id: i64,
     kontrak_id: i64,
-    periode: String,
-    pokok: i64,
-    jatuh_tempo: String,
-    status: String,
+    pub(crate) periode: String,
+    pub(crate) pokok: i64,
+    pub(crate) jatuh_tempo: String,
+    pub(crate) status: String,
     terbit_pada: Option<String>,
     total_final: Option<String>,
     denda_dimaafkan: i64,
@@ -73,9 +73,9 @@ pub(crate) struct BarisTagihan {
     masa_tenggang: Option<i32>,
     kontrak: i64,
     kamar_id: Option<i64>,
-    kamar_nomor: Option<String>,
+    pub(crate) kamar_nomor: Option<String>,
     penghuni_id: Option<i64>,
-    penghuni_nama: Option<String>,
+    pub(crate) penghuni_nama: Option<String>,
     penghuni_no_hp: Option<String>,
     total_dibayar: i64,
     dibatalkan_oleh_nama: Option<String>,
@@ -514,7 +514,7 @@ async fn muat_pembayaran(
 /// persis subquery `muat_pembayaran` di atas.
 #[derive(sqlx::FromRow)]
 struct BarisPembayaran {
-    id: i64,
+    pub(crate) id: i64,
     tagihan_id: i64,
     jumlah: String,
     tanggal_pembayaran: String,
@@ -532,12 +532,12 @@ struct BarisPembayaran {
 /// Kontrak aktif untuk terbit massal (kolom + dua subquery nama).
 #[derive(sqlx::FromRow)]
 struct BarisKontrakAktif {
-    id: i64,
+    pub(crate) id: i64,
     tgl_masuk: String,
     tgl_keluar: Option<String>,
     penghuni_id: i64,
-    kamar_nomor: Option<String>,
-    penghuni_nama: Option<String>,
+    pub(crate) kamar_nomor: Option<String>,
+    pub(crate) penghuni_nama: Option<String>,
 }
 
 /// tanpa memandang tanggal (`kamar_id IS NULL ASC`).

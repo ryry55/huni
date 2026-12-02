@@ -1,6 +1,6 @@
 # Task: Pembayaran — PR #12, #14, #15
 
-Satu fitur = satu task.md. Status: **PR #14 sudah diimplementasi** (`api/src/pembayaran.rs`, tes `api/tests/pembayaran.rs`); **PR #12 dan #15 menunggu implementasi**.
+Satu fitur = satu task.md. Status: **PR #14 dan #15 sudah diimplementasi** (`api/src/pembayaran.rs`, `api/src/tunggakan.rs`; tes `api/tests/pembayaran.rs`, `api/tests/tunggakan_ekspor.rs`); **PR #12 menunggu implementasi**.
 
 ## PR #12 (bayar daring Midtrans + cron) — MENUNGGU implementasi
 
@@ -306,7 +306,7 @@ Semua dalam auth + wajib_ganti_sandi. Catat: **pembayaran dicatat lewat endpoint
 - Pesan 422/403/404 verbatim.
 - CI hijau.
 
-## PR #15 (tunggakan & ekspor CSV) — MENUNGGU implementasi
+## PR #15 (tunggakan & ekspor CSV) — SUDAH diimplementasi
 
 
 ### Endpoint (4)
@@ -436,6 +436,11 @@ Seperti rekap bagian 2 + kolom ke-10 `Pemeriksaan` = keputusan verifikasi terakh
 2. Kelompok umur + PenghitungDenda dari tagihan.rs (sudah ada).
 3. Rute: `/api/tunggakan` (pemilik,pengelola), `/api/ekspor/*` (rekap pemilik; tunggakan/pembayaran pemilik,pengelola).
 4. `tests/tunggakan_ekspor.rs` — bentuk 4 kelompok; batas 30/31/61; paritas byte CSV (bandingkan string persis); formula-injection escaping; 403 pengelola rekap.
+
+**Catatan implementasi PR #15**:
+- `api/src/tunggakan.rs` memuat endpoint tunggakan + keempat handler ekspor + penulis CSV kecil (BOM, `;`, `\n`, kutip ganda, escape `\`, netralisasi `=+ -@\t\r`). Tidak memakai crate `csv`: paritas byte fputcsv PHP lebih mudah ditulis langsung dan diuji sebagai string literal.
+- `susun_rekap` dari `pembayaran.rs` dipakai ulang untuk ekspor rekap; `hitung_denda_tagihan` dipakai ulang untuk tunggakan.
+- `DaftarTunggakan::susun`, `PembayaranResource`, dan `RekapPendapatan` tidak disalin: logikanya satu sumber di modul yang sudah ada.
 
 ### Acceptance
 
