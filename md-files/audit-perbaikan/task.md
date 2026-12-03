@@ -60,4 +60,30 @@ tanpa mengubah bentuk respons atau pesan validasi Laravel — paritas tetap.
 
 - Tes baru: kunci lampiran kosong → 503; token kedaluwarsa → 401; perilaku
   limiter dan jam WIB tercakup tes yang ada.
-- Hasil triase E2E dicatat di komentar PR.
+- E2E lokal dijalankan pada stack: database uji ber-seed + API + Vite (proxy
+  same-origin) + Chrome CDP + Mailpit.
+
+## Temuan saat suite E2E dijalankan (ditriase, bukan dipetunjuk-cocok)
+
+Menjalankan seluruh skrip menemukan empat beda nyata; yang diperbaiki adalah
+aplikasi/harness, bukan tesnya:
+
+1. **`GET /kebijakan meta.kurang` menghitung tipe opsional.** `tarif.rs`
+   melaporkan semua tipe, padahal gerbang penerbitan (`tagihan.rs`) dan audit
+   penyiapan (`audit.rs`) hanya menuntut tiga: satuan_sewa, jatuh_tempo,
+   denda. `pola_tagihan`/`tanggal_terbit` punya nilai cadangan (`billing.rs`).
+   Kini `kurang`/`lengkap` = tiga tipe itu.
+2. **Nama parameter URL lampiran.** Aplikasi memakai `exp`/`sig`, suite
+   menuntut `expires`/`signature` (bentuk `temporarySignedRoute` Laravel).
+   Diubah di `kerusakan.rs` — kontrak paritas menang atas catatan D3 lama.
+3. **Foto tidak punya URL di daftar laporan.** `index` pemilik dan
+   `index_penghuni` mengembalikan foto tanpa `url`, sehingga `<img :src>` di
+   portal tidak punya sumber. Kini setiap item diberi URL bertanda tangan.
+4. **Harness:** `uji-aksesibilitas` menghitung akar repo dua tingkat (warisan
+   `docs/uji/`), fixture `qris-uji.png` tidak ikut pindah (dibuat ulang dengan
+   segno), dan env E2E perlu `HUNI_PERCAYA_PROXY=1` serta `API_URL` lewat proxy
+   same-origin (API tidak punya CORS).
+
+Kegagalan yang memang lingkungan, bukan kode: skrip surat (`e2e-t25/t27/t28`)
+tidak bisa lulus sampai SMTP ada (D9), dan `uji-pwa` butuh build produksi
+(service worker) — dijalankan terpisah terhadap `vite preview`.

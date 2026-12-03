@@ -100,6 +100,8 @@ jobs:
     env:
       DATABASE_URL: postgres://huni:huni@localhost:5432/huni_test
       APP_KEY: base64:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+      # Smoke memeriksa tanda tangan lampiran; tanpa kunci, endpoint 503.
+      HUNI_LAMPIRAN_KUNCI: kunci-uji-smoke
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca

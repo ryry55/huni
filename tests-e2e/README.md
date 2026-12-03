@@ -28,8 +28,9 @@ Prasyarat untuk repo Rust ini (tidak ada `periksa.ps1`, `docker compose`, atau
 2. **API hidup** di `API_URL`; pakai proxy Vite yang same-origin:
    `http://localhost:3000/api` (API Rust tidak punya layer CORS, berbeda dari
    Laravel aslinya — panggilan lintas-origin akan gagal `Failed to fetch`).
-   Jalankan `cargo run` di `api/` dengan `DATABASE_URL`, `APP_KEY`, dan
-   `HUNI_LAMPIRAN_KUNCI` (port bawaan 8080, target proxy Vite).
+   Jalankan `cargo run` di `api/` dengan `DATABASE_URL`, `APP_KEY`,
+   `HUNI_LAMPIRAN_KUNCI`, dan `HUNI_PERCAYA_PROXY=1` (API berdiri di belakang
+   proxy Vite/nginx; tanpa env ini `X-Forwarded-For` diabaikan).
 3. **SPA hidup** di `APP_URL` (bawaan `http://localhost:3000`; Vite bawaan
    port 5173, setel `APP_URL` sesuai): `npm run dev` di `web/`.
 4. **Chrome hidup** dengan `--remote-debugging-port=9222` (`CDP_BASE` bila
