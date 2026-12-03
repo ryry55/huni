@@ -12,6 +12,8 @@ use huni_api::{AppState, router};
 
 async fn app() -> Option<axum::Router> {
     let url = std::env::var("DATABASE_URL").ok()?;
+    // Sejak temuan audit #1 kunci tanda tangan lampiran wajib ada.
+    unsafe { std::env::set_var("HUNI_LAMPIRAN_KUNCI", "kunci-uji-lampiran") };
     let pool = huni_api::buat_pool(&url).await;
     Some(router(AppState { db: pool }))
 }

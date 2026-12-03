@@ -11,7 +11,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header::AUTHORIZATION};
 use axum::response::IntoResponse;
-use chrono::{Datelike, FixedOffset, NaiveDate, NaiveDateTime};
+use chrono::{Datelike, FixedOffset, NaiveDateTime};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha512};
 
@@ -23,6 +23,11 @@ use crate::tagihan::{
     CatatPembayaran, PenutupTransaksi, TolakanPembayaran, ambil_terlihat, catat_pembayaran,
     hari_ini, hitung_denda_tagihan, iso, terbitkan_massal,
 };
+
+/// Satu client untuk semua panggilan Midtrans: pool koneksi dan TLS dipakai
+/// ulang, bukan dibangun ulang tiap klik bayar-daring (temuan audit #11).
+static KLIEN_HTTP: std::sync::LazyLock<reqwest::Client> =
+    std::sync::LazyLock::new(reqwest::Client::new);
 
 const BELUM_SIAP: &str = "Pembayaran daring belum diaktifkan: MIDTRANS_SERVER_KEY belum diisi. \
 Hubungi pemilik kos, atau bayar melalui transfer/QRIS seperti biasa.";
@@ -72,10 +77,6 @@ fn wib_now() -> NaiveDateTime {
     chrono::Utc::now()
         .with_timezone(&FixedOffset::east_opt(7 * 3600).expect("offset WIB tetap"))
         .naive_local()
-}
-
-pub(crate) fn hari_ini_wib() -> NaiveDate {
-    wib_now().date()
 }
 
 /// `hash_equals`: panjang sama dan tidak ada byte yang berbeda; selisih waktu
@@ -219,7 +220,7 @@ pub async fn mulai(
         Some(t) => t,
         None => {
             row.pokok
-                + hitung_denda_tagihan(&state.db, &row, hari_ini_wib())
+                + hitung_denda_tagihan(&state.db, &row, hari_ini())
                     .await
                     .denda
         }
@@ -274,7 +275,7 @@ pub async fn mulai(
         badan["expiry"] = json!({ "unit": "minutes", "duration": menit });
     }
 
-    let jawaban = reqwest::Client::new()
+    let jawaban = KLIEN_HTTP
         .post(alamat_snap())
         .basic_auth(&kunci, Some(""))
         .json(&badan)
@@ -698,7 +699,7 @@ pub async fn cron_tagihan(
         );
     }
 
-    let hari = hari_ini_wib();
+    let hari = hari_ini();
     let hasil = terbitkan_massal(&state, None, hari, Some(hari)).await;
     let _ = sqlx::query("SELECT pg_advisory_unlock($1)")
         .bind(KUNCI_CRON)

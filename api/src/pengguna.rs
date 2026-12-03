@@ -55,7 +55,8 @@ impl FromRequestParts<AppState> for PenggunaAuth {
         let user: Option<BarisUser> = sqlx::query_as(
             "SELECT u.id, u.name, u.email, u.password, u.peran, u.penghuni_id, u.pemilik_id, u.wajib_ganti_sandi, u.email_verified_at \
              FROM personal_access_tokens t JOIN users u ON u.id = t.tokenable_id \
-             WHERE t.id = $1 AND t.token = $2 AND t.tokenable_type = 'App\\Models\\User'",
+             WHERE t.id = $1 AND t.token = $2 AND t.tokenable_type = 'App\\Models\\User' \
+               AND (t.expires_at IS NULL OR t.expires_at > now())",
         )
         .bind(id)
         .bind(sha256_hex(acak))

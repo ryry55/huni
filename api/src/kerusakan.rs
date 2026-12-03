@@ -449,7 +449,7 @@ pub async fn lampiran(
     let Some(sig) = sig else {
         return Err(galat_tanda_tangan());
     };
-    let dihitung = hitung_sig(id, &exp);
+    let dihitung = hitung_sig(id, &exp)?;
     if !konstan_sama(dihitung.as_bytes(), sig.as_bytes()) {
         return Err(galat_tanda_tangan());
     }
@@ -500,25 +500,35 @@ pub async fn lampiran(
 // --- helpers -------------------------------------------------------------
 
 /// URL::temporarySignedRoute parity (relative): HMAC tanda tangan id+expiry.
-fn kunci_tanda() -> String {
-    std::env::var("HUNI_LAMPIRAN_KUNCI").unwrap_or_else(|_| "huni-dev-kunci-lampiran".into())
+/// Kunci wajib — tanpa env ini tidak ada URL foto yang boleh ditandatangani
+/// (temuan audit #1: cadangan konstanta publik membuat sig bisa dihitung siapa pun).
+fn kunci_tanda() -> Result<String, (StatusCode, Json<Value>)> {
+    std::env::var("HUNI_LAMPIRAN_KUNCI").map_err(|_| {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({
+                "message": "Endpoint lampiran belum dikonfigurasi. Setel HUNI_LAMPIRAN_KUNCI."
+            })),
+        )
+    })
 }
 
-pub(crate) fn hitung_sig(id: i64, exp: &str) -> String {
-    let kunci = kunci_tanda();
+pub(crate) fn hitung_sig(id: i64, exp: &str) -> Result<String, (StatusCode, Json<Value>)> {
+    let kunci = kunci_tanda()?;
     let mut h = Sha256::new();
     h.update(format!("{id}|{exp}|").as_bytes());
     h.update(kunci.as_bytes());
-    crate::hex(h.finalize().as_ref())
+    Ok(crate::hex(h.finalize().as_ref()))
 }
 
-pub(crate) fn url_lampiran(id: i64) -> Value {
+pub(crate) fn url_lampiran(id: i64) -> Result<Value, (StatusCode, Json<Value>)> {
     let exp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_secs() as i64
         + UMUR_MENIT * 60;
-    json!({ "url": format!("/api/lampiran-kerusakan/{id}?exp={exp}&sig={}", hitung_sig(id, &exp.to_string())) })
+    let sig = hitung_sig(id, &exp.to_string())?;
+    Ok(json!({ "url": format!("/api/lampiran-kerusakan/{id}?exp={exp}&sig={sig}") }))
 }
 
 fn galat_tanda_tangan() -> (StatusCode, Json<Value>) {
@@ -656,10 +666,12 @@ async fn buat(
     .map_err(galat_server)?
     .into_iter()
     .map(|(id, nama_asli, mime, ukuran)| {
-        let u = url_lampiran(id);
-        json!({ "id": id, "nama_asli": nama_asli, "mime": mime, "ukuran": ukuran, "url": u["url"] })
+        let u = url_lampiran(id)?;
+        Ok::<Value, (StatusCode, Json<Value>)>(
+            json!({ "id": id, "nama_asli": nama_asli, "mime": mime, "ukuran": ukuran, "url": u["url"] }),
+        )
     })
-    .collect();
+    .collect::<Result<Vec<_>, _>>()?;
 
     let nomor = nomor.to_string();
     Ok((
@@ -687,3 +699,23 @@ fn tolak_ganda(nomor: &str) -> (StatusCode, Json<Value>) {
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
+
+#[cfg(test)]
+mod tes_kunci_lampiran {
+    use super::*;
+
+    #[test]
+    fn kunci_kosong_jadi_503() {
+        unsafe { std::env::remove_var("HUNI_LAMPIRAN_KUNCI") };
+        let (status, Json(pesan)) =
+            hitung_sig(1, "9999999999").expect_err("tanpa kunci, tanda tangan harus ditolak");
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(
+            pesan["message"],
+            "Endpoint lampiran belum dikonfigurasi. Setel HUNI_LAMPIRAN_KUNCI."
+        );
+
+        unsafe { std::env::set_var("HUNI_LAMPIRAN_KUNCI", "kunci-tes") };
+        assert!(hitung_sig(1, "9999999999").is_ok());
+    }
+}

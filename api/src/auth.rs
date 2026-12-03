@@ -11,6 +11,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use crate::error::ApiError;
+use crate::pengguna::PenggunaAuth;
 use crate::{AppState, BarisUser, WEWENANG_SEMUA, json_user};
 
 /// Login failure limiter (Laravel PembatasMasuk parity): failures only,
@@ -18,6 +19,21 @@ use crate::{AppState, BarisUser, WEWENANG_SEMUA, json_user};
 /// pair layer. shortcut: in-process store, single instance only.
 struct PembatasMasuk {
     gagal: Mutex<HashMap<String, VecDeque<i64>>>,
+}
+
+/// Buang antrean yang seluruh kegagalannya sudah lewat jendela satu jam
+/// (temuan audit #4: email acak tidak boleh menumbuhkan peta selamanya).
+fn sapu_basi(peta: &mut HashMap<String, VecDeque<i64>>, now: i64) {
+    peta.retain(|_, antre| {
+        while let Some(&t) = antre.front() {
+            if now.saturating_sub(t) >= 3600 {
+                antre.pop_front();
+            } else {
+                break;
+            }
+        }
+        !antre.is_empty()
+    });
 }
 
 impl PembatasMasuk {
@@ -28,20 +44,29 @@ impl PembatasMasuk {
             (format!("masuk:{email}|{ip}"), 5, 60),
             (format!("masuk-email:{email}"), 20, 3600),
         ] {
-            let antre = peta.entry(kunci).or_default();
-            while let Some(&t) = antre.front() {
-                if now.saturating_sub(t) >= umur {
-                    antre.pop_front();
-                } else {
-                    break;
+            let kosong = {
+                let antre = peta.entry(kunci.clone()).or_default();
+                while let Some(&t) = antre.front() {
+                    if now.saturating_sub(t) >= umur {
+                        antre.pop_front();
+                    } else {
+                        break;
+                    }
                 }
-            }
-            if antre.len() >= batas {
-                let tunggu = umur - now.saturating_sub(antre[0]);
-                if tunggu > 0 {
-                    return tunggu;
+                if antre.len() >= batas {
+                    let tunggu = umur - now.saturating_sub(antre[0]);
+                    if tunggu > 0 {
+                        return tunggu;
+                    }
                 }
+                antre.is_empty()
+            };
+            if kosong {
+                peta.remove(&kunci);
             }
+        }
+        if peta.len() > 4096 {
+            sapu_basi(&mut peta, now);
         }
         0
     }
@@ -147,8 +172,8 @@ pub async fn masuk(
     let acak = uuid::Uuid::new_v4().simple().to_string();
     let (baris_id,): (i64,) = sqlx::query_as(
         "INSERT INTO personal_access_tokens \
-         (tokenable_type, tokenable_id, name, token, abilities, created_at, updated_at) \
-         VALUES ('App\\Models\\User', $1, 'spa', $2, '[\"*\"]', now(), now()) RETURNING id",
+         (tokenable_type, tokenable_id, name, token, abilities, created_at, updated_at, expires_at) \
+         VALUES ('App\\Models\\User', $1, 'spa', $2, '[\"*\"]', now(), now(), now() + interval '30 days') RETURNING id",
     )
     .bind(user.id)
     .bind(sha256_hex(&acak))
@@ -190,22 +215,9 @@ pub async fn keluar(
 /// GET /api/me — caller info plus gate meta (wajib_ganti_sandi, PDP).
 pub async fn saya(
     State(state): State<AppState>,
-    headers: HeaderMap,
+    pengguna: PenggunaAuth,
 ) -> Result<impl IntoResponse, ApiError> {
-    let plain = bearer(&headers).ok_or(ApiError::Unauthorized)?;
-    let (token_id, acak) = pecah_token(&plain).ok_or(ApiError::Unauthorized)?;
-
-    let user: Option<BarisUser> = sqlx::query_as(
-        "SELECT u.id, u.name, u.email, u.password, u.peran, u.penghuni_id, u.pemilik_id, u.wajib_ganti_sandi, u.email_verified_at \
-         FROM personal_access_tokens t JOIN users u ON u.id = t.tokenable_id \
-         WHERE t.id = $1 AND t.token = $2 AND t.tokenable_type = 'App\\Models\\User'",
-    )
-    .bind(token_id)
-    .bind(sha256_hex(acak))
-    .fetch_optional(&state.db)
-    .await?;
-
-    let user = user.ok_or(ApiError::Unauthorized)?;
+    let user = pengguna.user;
     let wewenang = wewenang_untuk(&state, user.id, &user.peran).await;
 
     let sudah_pdp: Option<i32> = sqlx::query_scalar(
@@ -256,6 +268,13 @@ fn bearer(headers: &HeaderMap) -> Option<String> {
 }
 
 pub(crate) fn ip_pemanggil(headers: &HeaderMap) -> String {
+    // X-Forwarded-For hanya berarti bila permintaan benar-benar melewati proxy
+    // milik sendiri (Vercel/nginx). Tanpa env ini siapa pun yang menembak API
+    // langsung bisa memalsukan IP dan melewati pembatas login (temuan #10).
+    let percaya = std::env::var("HUNI_PERCAYA_PROXY").is_ok_and(|v| !v.is_empty());
+    if !percaya {
+        return "lokal".to_string();
+    }
     headers
         .get("x-forwarded-for")
         .and_then(|v| v.to_str().ok())

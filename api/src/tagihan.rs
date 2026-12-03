@@ -99,10 +99,13 @@ fn tanggal(s: &str) -> NaiveDate {
     NaiveDate::parse_from_str(s, "%Y-%m-%d").expect("tanggal dari basis data valid")
 }
 
+/// Tanggal hari ini menurut WIB — satu-satunya jam bisnis aplikasi. Container
+/// deploy berjalan di UTC; tanggal UTC membuat denda dan validasi tanggal
+/// pembayaran meleset antara 00:00–07:00 WIB.
 pub(crate) fn hari_ini() -> NaiveDate {
-    // shortcut: timezone server vs Asia/Jakarta — selisih hari bisa meleset
-    // pada jam 00:00–07:00 WIB; upgrade saat PR demo/simulasi tanggal.
-    chrono::Utc::now().date_naive()
+    chrono::Utc::now()
+        .with_timezone(&chrono::FixedOffset::east_opt(7 * 3600).expect("offset WIB tetap"))
+        .date_naive()
 }
 
 pub(crate) fn demo_mode() -> bool {
