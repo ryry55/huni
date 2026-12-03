@@ -88,6 +88,64 @@ let tokenPemilik
   periksa('me setelah logout 401', ulang.status === 401, `status=${ulang.status}`)
 }
 
+// 7. Kamar (PR #3) — gerbang, bentuk resource, audit, duplikat.
+let tokenKamar
+{
+  const masuk = await minta('POST', '/api/login', {
+    body: { email: 'pemilik@kos.test', password: 'password' },
+  })
+  tokenKamar = masuk.isi?.data?.token
+
+  const tanpa = await minta('GET', '/api/kamar')
+  periksa('kamar tanpa token 401', tanpa.status === 401, `status=${tanpa.status}`)
+
+  const daftar = await minta('GET', '/api/kamar', { token: tokenKamar })
+  periksa('kamar index 200', daftar.status === 200, `status=${daftar.status}`)
+  periksa('kamar index array', Array.isArray(daftar.isi?.data))
+  const contoh = daftar.isi?.data?.[0]
+  if (contoh) {
+    const kunci = ['id', 'nomor', 'tipe', 'status_huni', 'catatan', 'penghuni', 'tarif_terakhir', 'fasilitas', 'laporan_terbuka']
+    const hilang = kunci.filter((k) => !(k in contoh))
+    periksa('kamar resource kunci lengkap', hilang.length === 0, `hilang: ${hilang.join(',')}`)
+  }
+
+  const nomorBaru = 'SMOKE' + Math.floor(Math.random() * 900000)
+  const buat = await minta('POST', '/api/kamar', {
+    token: tokenKamar,
+    body: { nomor: nomorBaru, tipe: 'Standar' },
+  })
+  periksa('kamar buat 201', buat.status === 201, `status=${buat.status} isi=${JSON.stringify(buat.isi)}`)
+  periksa('kamar buat status kosong', buat.isi?.data?.status_huni === 'kosong')
+
+  const dup = await minta('POST', '/api/kamar', {
+    token: tokenKamar,
+    body: { nomor: nomorBaru },
+  })
+  periksa('kamar duplikat 422', dup.status === 422, `status=${dup.status}`)
+  periksa('kamar duplikat pesan', dup.isi?.message === 'Nomor kamar sudah dipakai.')
+
+  const ubah = await minta('PUT', `/api/kamar/${buat.isi?.data?.id}`, {
+    token: tokenKamar,
+    body: { nomor: nomorBaru, catatan: 'uji smoke' },
+  })
+  periksa('kamar ubah 200', ubah.status === 200, `status=${ubah.status} isi=${JSON.stringify(ubah.isi)}`)
+  periksa('kamar ubah catatan', ubah.isi?.data?.catatan === 'uji smoke')
+
+  const tarif = await minta('GET', `/api/kamar/${buat.isi?.data?.id}/tarif-berlaku`, { token: tokenKamar })
+  periksa('kamar tarif-berlaku 200', tarif.status === 200, `status=${tarif.status}`)
+  periksa('kamar tarif-berlaku null tanpa tarif', tarif.isi?.data === null, JSON.stringify(tarif.isi))
+
+  const penghuni = await minta('POST', '/api/login', {
+    body: { email: 'penghuni@kos.test', password: 'password' },
+  })
+  const tolak = await minta('GET', '/api/kamar', { token: penghuni.isi?.data?.token })
+  periksa('kamar penghuni 403', tolak.status === 403, `status=${tolak.status}`)
+  periksa(
+    'kamar penghuni pesan peran',
+    tolak.isi?.message === 'Peran Anda tidak berhak mengakses sumber daya ini.',
+  )
+}
+
 if (gagal > 0) {
   console.error(`\n${gagal} pemeriksaan gagal.`)
   process.exit(1)
