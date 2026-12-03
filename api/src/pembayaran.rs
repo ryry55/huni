@@ -229,10 +229,10 @@ pub async fn index(
         }
     };
 
-    let rows: Vec<BarisPembayaran> = sqlx::query_as(&format!(
+    let rows: Vec<BarisPembayaran> = sqlx::query_as(crate::sql_aman(format!(
         "{SQL_PEMBAYARAN} WHERE p.tanggal_pembayaran BETWEEN $1::date AND $2::date \
          ORDER BY p.tanggal_pembayaran DESC, p.id DESC"
-    ))
+    )))
     .bind(dari.to_string())
     .bind(sampai.to_string())
     .fetch_all(&state.db)
@@ -454,9 +454,9 @@ pub(crate) async fn susun_rekap(
     tunai_di_tangan.sort_by(|a, b| b["jumlah"].as_i64().cmp(&a["jumlah"].as_i64()));
 
     // Piutang: denda tagihan terbuka, bukan pendapatan.
-    let terbuka: Vec<BarisTagihan> = sqlx::query_as(&format!(
+    let terbuka: Vec<BarisTagihan> = sqlx::query_as(crate::sql_aman(format!(
         "{SQL_TAGIHAN} WHERE t.status NOT IN ('lunas','dibatalkan') ORDER BY t.id"
-    ))
+    )))
     .fetch_all(&state.db)
     .await
     .map_err(galat_server)?;
@@ -536,11 +536,12 @@ pub async fn verifikasi(
 ) -> Result<impl IntoResponse, (StatusCode, Json<Value>)> {
     wewenang(&state, &pengguna, "verifikasi_pembayaran").await?;
 
-    let row: Option<BarisPembayaran> = sqlx::query_as(&format!("{SQL_PEMBAYARAN} WHERE p.id = $1"))
-        .bind(id)
-        .fetch_optional(&state.db)
-        .await
-        .map_err(galat_server)?;
+    let row: Option<BarisPembayaran> =
+        sqlx::query_as(crate::sql_aman(format!("{SQL_PEMBAYARAN} WHERE p.id = $1")))
+            .bind(id)
+            .fetch_optional(&state.db)
+            .await
+            .map_err(galat_server)?;
     let Some(row) = row else {
         return Err(tidak_ditemukan());
     };
@@ -692,11 +693,12 @@ pub async fn verifikasi(
 
     tx.commit().await.map_err(galat_server)?;
 
-    let sesudah: BarisPembayaran = sqlx::query_as(&format!("{SQL_PEMBAYARAN} WHERE p.id = $1"))
-        .bind(id)
-        .fetch_one(&state.db)
-        .await
-        .map_err(galat_server)?;
+    let sesudah: BarisPembayaran =
+        sqlx::query_as(crate::sql_aman(format!("{SQL_PEMBAYARAN} WHERE p.id = $1")))
+            .bind(id)
+            .fetch_one(&state.db)
+            .await
+            .map_err(galat_server)?;
     let waktu: Option<String> =
         sqlx::query_scalar("SELECT created_at::text FROM verifikasi_pembayaran WHERE id = $1")
             .bind(verifikasi_id)
@@ -867,16 +869,18 @@ pub async fn pembalik(
     .await?;
     tx.commit().await.map_err(galat_server)?;
 
-    let baris: BarisPembayaran = sqlx::query_as(&format!("{SQL_PEMBAYARAN} WHERE p.id = $1"))
-        .bind(pembalik_id_baru)
-        .fetch_one(&state.db)
-        .await
-        .map_err(galat_server)?;
-    let asal: BarisPembayaran = sqlx::query_as(&format!("{SQL_PEMBAYARAN} WHERE p.id = $1"))
-        .bind(id)
-        .fetch_one(&state.db)
-        .await
-        .map_err(galat_server)?;
+    let baris: BarisPembayaran =
+        sqlx::query_as(crate::sql_aman(format!("{SQL_PEMBAYARAN} WHERE p.id = $1")))
+            .bind(pembalik_id_baru)
+            .fetch_one(&state.db)
+            .await
+            .map_err(galat_server)?;
+    let asal: BarisPembayaran =
+        sqlx::query_as(crate::sql_aman(format!("{SQL_PEMBAYARAN} WHERE p.id = $1")))
+            .bind(id)
+            .fetch_one(&state.db)
+            .await
+            .map_err(galat_server)?;
 
     Ok((
         StatusCode::CREATED,

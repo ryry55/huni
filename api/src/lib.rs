@@ -50,6 +50,22 @@ pub struct AppState {
     pub db: PgPool,
 }
 
+/// Hex lowercase for digests; `digest` 0.11 output no longer implements `LowerHex`.
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        use std::fmt::Write as _;
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
+/// SQL assembled from constants and numeric ids only. `sqlx` 0.9 requires an
+/// explicit injection audit before accepting a non-literal query string.
+pub(crate) fn sql_aman(sql: String) -> sqlx::AssertSqlSafe<String> {
+    sqlx::AssertSqlSafe(sql)
+}
+
 pub async fn buat_pool(url: &str) -> PgPool {
     PgPoolOptions::new()
         .max_connections(10)

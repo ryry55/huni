@@ -51,11 +51,11 @@ pub async fn tarif_index(
         Some(k) => ("WHERE t.kamar_id = $1".into(), Some(k)),
         None => (String::new(), None),
     };
-    let rows: Vec<(i64, i64, String, String, String)> = sqlx::query_as(&format!(
+    let rows: Vec<(i64, i64, String, String, String)> = sqlx::query_as(crate::sql_aman(format!(
         "SELECT t.id, t.kamar_id, t.nilai::text, t.berlaku_dari::text, \
                 (SELECT nomor FROM kamar WHERE id = t.kamar_id) \
          FROM tarif_sewa t {sql} ORDER BY t.kamar_id, t.berlaku_dari DESC"
-    ))
+    )))
     .bind(bind)
     .fetch_all(&state.db)
     .await
@@ -163,7 +163,7 @@ pub async fn kebijakan_index(
                 (SELECT nomor FROM kamar WHERE id = k.kamar_id), k.dibuat_pada::text \
          FROM kebijakan_kos k WHERE {syarat} ORDER BY k.berlaku_dari DESC, k.id DESC"
     );
-    let mut sql = sqlx::query_as::<_, BarisKebijakan>(&sql_text);
+    let mut sql = sqlx::query_as::<_, BarisKebijakan>(crate::sql_aman(sql_text));
     for b in &bind {
         sql = sql.bind(*b);
     }

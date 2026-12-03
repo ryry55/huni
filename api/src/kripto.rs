@@ -14,7 +14,7 @@
 use aes::Aes256;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use cbc::cipher::{BlockDecryptMut, BlockEncryptMut, KeyIvInit, block_padding::Pkcs7};
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 
 type Enkripsi = cbc::Encryptor<Aes256>;
@@ -34,7 +34,7 @@ fn kunci_env() -> Result<[u8; 32], ()> {
 }
 
 fn hmac(kunci: &[u8; 32], iv_b64: &str, value_b64: &str) -> String {
-    let mut mac = <HmacSha256 as Mac>::new_from_slice(kunci).expect("panjang kunci tetap");
+    let mut mac = <HmacSha256 as KeyInit>::new_from_slice(kunci).expect("panjang kunci tetap");
     mac.update(format!("{iv_b64}{value_b64}").as_bytes());
     let mut hex = String::with_capacity(64);
     for byte in mac.finalize().into_bytes() {

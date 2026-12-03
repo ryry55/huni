@@ -60,9 +60,9 @@ pub async fn index(
     pengguna: Pengguna,
 ) -> Result<impl IntoResponse, (StatusCode, Json<Value>)> {
     peran(&pengguna, &["pemilik", "pengelola"])?;
-    let rows: Vec<BarisKontrak> = sqlx::query_as(&format!(
+    let rows: Vec<BarisKontrak> = sqlx::query_as(crate::sql_aman(format!(
         "{SQL_KONTRAK} ORDER BY k.tgl_masuk DESC, k.id DESC"
-    ))
+    )))
     .fetch_all(&state.db)
     .await
     .map_err(galat_server)?;
@@ -79,11 +79,12 @@ pub async fn tampilkan(
     Path(id): Path<i64>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<Value>)> {
     peran(&pengguna, &["pemilik", "pengelola"])?;
-    let row: Option<BarisKontrak> = sqlx::query_as(&format!("{SQL_KONTRAK} WHERE k.id = $1"))
-        .bind(id)
-        .fetch_optional(&state.db)
-        .await
-        .map_err(galat_server)?;
+    let row: Option<BarisKontrak> =
+        sqlx::query_as(crate::sql_aman(format!("{SQL_KONTRAK} WHERE k.id = $1")))
+            .bind(id)
+            .fetch_optional(&state.db)
+            .await
+            .map_err(galat_server)?;
     match row {
         Some(r) => Ok((StatusCode::OK, Json(json!({ "data": baris_json(&r) })))),
         None => Err(galat_404()),
@@ -298,10 +299,12 @@ pub async fn simpan(
     .await?;
     tx.commit().await.map_err(galat_server)?;
 
-    let row: BarisKontrak = sqlx::query_as(&format!("{SQL_KONTRAK} WHERE k.id = {kontrak_id}"))
-        .fetch_one(&state.db)
-        .await
-        .map_err(galat_server)?;
+    let row: BarisKontrak = sqlx::query_as(crate::sql_aman(format!(
+        "{SQL_KONTRAK} WHERE k.id = {kontrak_id}"
+    )))
+    .fetch_one(&state.db)
+    .await
+    .map_err(galat_server)?;
     Ok((
         StatusCode::CREATED,
         Json(json!({ "data": baris_json(&row) })),
@@ -395,10 +398,11 @@ pub async fn akhiri(
     .await?;
     tx.commit().await.map_err(galat_server)?;
 
-    let row: BarisKontrak = sqlx::query_as(&format!("{SQL_KONTRAK} WHERE k.id = {id}"))
-        .fetch_one(&state.db)
-        .await
-        .map_err(galat_server)?;
+    let row: BarisKontrak =
+        sqlx::query_as(crate::sql_aman(format!("{SQL_KONTRAK} WHERE k.id = {id}")))
+            .fetch_one(&state.db)
+            .await
+            .map_err(galat_server)?;
     Ok((StatusCode::OK, Json(json!({ "data": baris_json(&row) }))))
 }
 

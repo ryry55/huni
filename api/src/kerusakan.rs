@@ -69,7 +69,7 @@ pub async fn index(
     };
     let _ = &params;
     let rows: Vec<BarisLaporan> = sqlx::query_as(
-        &format!(
+        crate::sql_aman(format!(
             "SELECT l.id, l.kamar_id, l.deskripsi, \
                     (SELECT nomor FROM kamar WHERE id = l.kamar_id), \
                     (SELECT name FROM users WHERE id = l.dilaporkan_oleh), \
@@ -79,7 +79,7 @@ pub async fn index(
                               FROM lampiran_kerusakan lp WHERE lp.laporan_kerusakan_id = l.id), '[]'::json) \
              FROM laporan_kerusakan l {filter} \
              ORDER BY (l.selesai_pada IS NOT NULL), l.id DESC"
-        ),
+        )),
     )
     .fetch_all(&state.db)
     .await
@@ -509,7 +509,7 @@ pub(crate) fn hitung_sig(id: i64, exp: &str) -> String {
     let mut h = Sha256::new();
     h.update(format!("{id}|{exp}|").as_bytes());
     h.update(kunci.as_bytes());
-    format!("{:x}", h.finalize())
+    crate::hex(h.finalize().as_ref())
 }
 
 pub(crate) fn url_lampiran(id: i64) -> Value {

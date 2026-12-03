@@ -78,7 +78,7 @@ pub async fn index(
 ) -> Result<impl IntoResponse, (StatusCode, Json<Value>)> {
     peran(&pengguna, &["pemilik"])?;
     let sql = format!("{SQL_PENGELOLA} WHERE u.peran = 'pengelola' ORDER BY u.name, u.id");
-    let rows: Vec<BarisPengelola> = sqlx::query_as(&sql)
+    let rows: Vec<BarisPengelola> = sqlx::query_as(crate::sql_aman(sql))
         .fetch_all(&state.db)
         .await
         .map_err(galat_server)?;
@@ -98,11 +98,12 @@ pub async fn tampilkan(
     Path(id): Path<i64>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<Value>)> {
     peran(&pengguna, &["pemilik"])?;
-    let row: Option<BarisPengelola> = sqlx::query_as(&format!("{SQL_PENGELOLA} WHERE u.id = $1"))
-        .bind(id)
-        .fetch_optional(&state.db)
-        .await
-        .map_err(galat_server)?;
+    let row: Option<BarisPengelola> =
+        sqlx::query_as(crate::sql_aman(format!("{SQL_PENGELOLA} WHERE u.id = $1")))
+            .bind(id)
+            .fetch_optional(&state.db)
+            .await
+            .map_err(galat_server)?;
     let Some(row) = row else {
         return Err(tidak_ditemukan());
     };
@@ -416,11 +417,12 @@ pub async fn ubah(
         None
     };
 
-    let row: Option<BarisPengelola> = sqlx::query_as(&format!("{SQL_PENGELOLA} WHERE u.id = $1"))
-        .bind(id)
-        .fetch_optional(&state.db)
-        .await
-        .map_err(galat_server)?;
+    let row: Option<BarisPengelola> =
+        sqlx::query_as(crate::sql_aman(format!("{SQL_PENGELOLA} WHERE u.id = $1")))
+            .bind(id)
+            .fetch_optional(&state.db)
+            .await
+            .map_err(galat_server)?;
     Ok((
         StatusCode::OK,
         Json(json!({

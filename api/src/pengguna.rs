@@ -16,7 +16,7 @@ use crate::{AppState, BarisUser};
 fn sha256_hex(s: &str) -> String {
     let mut h = Sha256::new();
     h.update(s.as_bytes());
-    format!("{:x}", h.finalize())
+    crate::hex(h.finalize().as_ref())
 }
 
 pub struct Pengguna {

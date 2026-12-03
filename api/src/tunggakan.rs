@@ -62,10 +62,10 @@ fn tidak_sah_tanggal(kunci: &str) -> (StatusCode, Json<Value>) {
 
 async fn susun(state: &AppState) -> Result<Value, (StatusCode, Json<Value>)> {
     let hari = hari_ini_wib();
-    let rows: Vec<BarisTagihan> = sqlx::query_as(&format!(
+    let rows: Vec<BarisTagihan> = sqlx::query_as(crate::sql_aman(format!(
         "{SQL_TAGIHAN} WHERE t.status NOT IN ('lunas','dibatalkan') \
          ORDER BY t.jatuh_tempo, t.id"
-    ))
+    )))
     .fetch_all(&state.db)
     .await
     .map_err(galat_server)?;
