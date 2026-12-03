@@ -88,16 +88,16 @@ pub async fn index(
         .into_iter()
         .map(
             |(id, kamar_id, deskripsi, nomor, pelapor, dibuat, selesai, penutup, foto)| {
-                json!({
+                Ok::<Value, (StatusCode, Json<Value>)>(json!({
                     "id": id, "kamar_id": kamar_id,
                     "kamar": { "id": kamar_id, "nomor": nomor },
                     "deskripsi": deskripsi, "pelapor": pelapor,
                     "dilaporkan_pada": dibuat, "selesai_pada": selesai, "penutup": penutup,
-                    "foto": foto,
-                })
+                    "foto": isi_url_foto(foto)?,
+                }))
             },
         )
-        .collect();
+        .collect::<Result<Vec<_>, _>>()?;
     Ok((StatusCode::OK, Json(json!({ "data": data }))))
 }
 
@@ -231,15 +231,15 @@ pub async fn index_penghuni(
         .into_iter()
         .map(
             |(id, kamar_id, deskripsi, nomor, dibuat, selesai, penutup, foto)| {
-                json!({
+                Ok::<Value, (StatusCode, Json<Value>)>(json!({
                     "id": id, "kamar_id": kamar_id, "kamar": { "id": kamar_id, "nomor": nomor },
                     "deskripsi": deskripsi, "pelapor": pengguna.user.name,
                     "dilaporkan_pada": dibuat, "selesai_pada": selesai, "penutup": penutup,
-                    "foto": foto,
-                })
+                    "foto": isi_url_foto(foto)?,
+                }))
             },
         )
-        .collect();
+        .collect::<Result<Vec<_>, _>>()?;
     Ok((StatusCode::OK, Json(json!({ "data": data }))))
 }
 
@@ -435,7 +435,7 @@ pub async fn selesai(
     ))
 }
 
-/// GET /api/lampiran-kerusakan/{id}?exp=&sig= — tanpa auth (tag img), tanda
+/// GET /api/lampiran-kerusakan/{id}?expires=&signature= — tanpa auth (tag img), tanda
 /// tangan yang menjaga. Id tak dikenal → 404 TANPA membocorkan apa pun.
 pub async fn lampiran(
     State(state): State<AppState>,
@@ -500,8 +500,8 @@ pub async fn lampiran(
 // --- helpers -------------------------------------------------------------
 
 /// URL::temporarySignedRoute parity (relative): HMAC tanda tangan id+expiry.
-/// Kunci wajib — tanpa env ini tidak ada URL foto yang boleh ditandatangani
-/// (temuan audit #1: cadangan konstanta publik membuat sig bisa dihitung siapa pun).
+/// Nama parameter mengikuti Laravel (`expires`, `signature`) — kontrak ini
+/// diperiksa suite E2E, jadi tidak boleh diganti menjadi `exp`/`sig`.
 fn kunci_tanda() -> Result<String, (StatusCode, Json<Value>)> {
     std::env::var("HUNI_LAMPIRAN_KUNCI").map_err(|_| {
         (
@@ -528,7 +528,25 @@ pub(crate) fn url_lampiran(id: i64) -> Result<Value, (StatusCode, Json<Value>)> 
         .as_secs() as i64
         + UMUR_MENIT * 60;
     let sig = hitung_sig(id, &exp.to_string())?;
-    Ok(json!({ "url": format!("/api/lampiran-kerusakan/{id}?exp={exp}&sig={sig}") }))
+    Ok(json!({ "url": format!("/api/lampiran-kerusakan/{id}?expires={exp}&signature={sig}") }))
+}
+
+/// Lampiran pada daftar wajib membawa URL bertanda tangan seperti respons
+/// create — `<img :src="f.url">` di portal memakainya langsung.
+fn isi_url_foto(foto: Value) -> Result<Value, (StatusCode, Json<Value>)> {
+    let Value::Array(items) = foto else {
+        return Ok(foto);
+    };
+    let mut keluar = Vec::with_capacity(items.len());
+    for mut item in items {
+        if let Some(id) = item.get("id").and_then(Value::as_i64)
+            && item.is_object()
+        {
+            item["url"] = url_lampiran(id)?["url"].clone();
+        }
+        keluar.push(item);
+    }
+    Ok(Value::Array(keluar))
 }
 
 fn galat_tanda_tangan() -> (StatusCode, Json<Value>) {
@@ -559,8 +577,8 @@ fn pecah_query(q: Option<&str>) -> (Option<String>, Option<String>) {
         for pasangan in q.split('&') {
             let (k, v) = pasangan.split_once('=').unwrap_or(("", ""));
             match k {
-                "exp" => exp = Some(v.to_string()),
-                "sig" => sig = Some(v.to_string()),
+                "expires" => exp = Some(v.to_string()),
+                "signature" => sig = Some(v.to_string()),
                 _ => {}
             }
         }

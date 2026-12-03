@@ -196,11 +196,18 @@ pub async fn kebijakan_index(
         );
     }
 
-    let kurang: Vec<String> = pilihan::tipe_tersedia()
-        .into_iter()
-        .filter(|t| berlaku.get(*t).map(|v: &Value| v.is_null()).unwrap_or(true))
-        .map(|t| t.to_string())
-        .collect();
+    // Gerbang penyiapan (T16) hanya tiga tipe yang menghalangi penerbitan —
+    // sama dengan pesan tagihan.rs dan audit penyiapan. `pola_tagihan` dan
+    // `tanggal_terbit` punya nilai cadangan (billing.rs), jadi bukan "kurang".
+    let kurang: Vec<String> = [
+        pilihan::TIPE_SATUAN_SEWA,
+        pilihan::TIPE_JATUH_TEMPO,
+        pilihan::TIPE_DENDA,
+    ]
+    .into_iter()
+    .filter(|t| berlaku.get(*t).map(Value::is_null).unwrap_or(true))
+    .map(str::to_string)
+    .collect();
 
     // Menu/kolom dikirim server â€” layar tidak menyimpan salinan kedua.
     let menu = pilihan::menu();

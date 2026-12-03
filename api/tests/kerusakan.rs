@@ -346,7 +346,7 @@ async fn lampiran_tanda_tangan() {
     let (status, _) = kirim(
         &mut app,
         None,
-        Request::get("/api/lampiran-kerusakan/1?exp=99999999999&sig=deadbeef")
+        Request::get("/api/lampiran-kerusakan/1?expires=99999999999&signature=deadbeef")
             .body(Body::empty())
             .unwrap(),
     )
@@ -358,7 +358,7 @@ async fn lampiran_tanda_tangan() {
     let (status, _) = kirim(
         &mut app,
         None,
-        Request::get("/api/lampiran-kerusakan/1?exp=1&sig=abc")
+        Request::get("/api/lampiran-kerusakan/1?expires=1&signature=abc")
             .body(Body::empty())
             .unwrap(),
     )
