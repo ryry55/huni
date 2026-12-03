@@ -24,7 +24,15 @@ pub struct Pengguna {
     pub token_id: i64,
 }
 
-impl FromRequestParts<AppState> for Pengguna {
+/// Auth tanpa gerbang `wajib_ganti_sandi` — rute yang harus tetap terbuka
+/// saat akun ditahan (notifikasi, ganti sandi, PDP). Laravel mendaftarkan
+/// rute-rute itu DI LUAR middleware WajibGantiSandi.
+pub struct PenggunaAuth {
+    pub user: BarisUser,
+    pub token_id: i64,
+}
+
+impl FromRequestParts<AppState> for PenggunaAuth {
     type Rejection = (axum::http::StatusCode, axum::Json<serde_json::Value>);
 
     async fn from_request_parts(
@@ -55,9 +63,23 @@ impl FromRequestParts<AppState> for Pengguna {
         .await
         .map_err(|_| dalam())?;
 
-        let user = user.ok_or_else(belum_masuk)?;
+        Ok(PenggunaAuth {
+            user: user.ok_or_else(belum_masuk)?,
+            token_id: id,
+        })
+    }
+}
 
-        if user.wajib_ganti_sandi {
+impl FromRequestParts<AppState> for Pengguna {
+    type Rejection = (axum::http::StatusCode, axum::Json<serde_json::Value>);
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let auth = PenggunaAuth::from_request_parts(parts, state).await?;
+
+        if auth.user.wajib_ganti_sandi {
             return Err((
                 axum::http::StatusCode::FORBIDDEN,
                 axum::Json(json!({
@@ -67,14 +89,17 @@ impl FromRequestParts<AppState> for Pengguna {
             ));
         }
 
-        Ok(Pengguna { user, token_id: id })
+        Ok(Pengguna {
+            user: auth.user,
+            token_id: auth.token_id,
+        })
     }
 }
 
 fn belum_masuk() -> (axum::http::StatusCode, axum::Json<serde_json::Value>) {
     (
         axum::http::StatusCode::UNAUTHORIZED,
-        axum::Json(json!({ "message": "Belum terautentikasi." })),
+        axum::Json(json!({ "message": "Unauthenticated." })),
     )
 }
 

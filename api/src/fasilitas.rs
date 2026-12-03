@@ -240,7 +240,7 @@ pub async fn hapus(
         "fasilitas.hapus",
         id,
         Some(json!({ "nama": nama, "ikon": ikon, "urutan": urutan })),
-        &json!({}),
+        &Value::Null,
     )
     .await?;
     tx.commit().await.map_err(galat_server)?;
@@ -398,17 +398,42 @@ pub(crate) async fn catat_entitas(
     nilai_lama: Option<Value>,
     nilai_baru: &Value,
 ) -> Result<(), (StatusCode, Json<Value>)> {
+    catat_entitas_aktor(
+        tx,
+        Some((aktor.user.id, &aktor.user.name)),
+        aksi,
+        entitas,
+        entitas_id,
+        nilai_lama,
+        nilai_baru,
+    )
+    .await
+}
+
+/// Sama seperti `catat_entitas`, tetapi aktornya boleh `None` (cron/webhook:
+/// tidak ada sesi, dan Laravel menulis `auth()->id()` yang juga null).
+pub(crate) async fn catat_entitas_aktor(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    aktor: Option<(i64, &str)>,
+    aksi: &str,
+    entitas: &str,
+    entitas_id: i64,
+    nilai_lama: Option<Value>,
+    nilai_baru: &Value,
+) -> Result<(), (StatusCode, Json<Value>)> {
     sqlx::query(
         "INSERT INTO log_audit (aktor_id, aktor_nama, aksi, entitas, entitas_id, nilai_lama, nilai_baru, dibuat_pada) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, now())",
     )
-    .bind(aktor.user.id)
-    .bind(&aktor.user.name)
+    .bind(aktor.map(|a| a.0))
+    .bind(aktor.map(|a| a.1))
     .bind(aksi)
     .bind(entitas)
     .bind(entitas_id)
     .bind(nilai_lama)
-    .bind(nilai_baru)
+    // PHP null = SQL NULL. Value::Null dipakai pemanggil untuk "tidak ada
+    // nilai baru" (hapus), dan jsonb 'null' akan tampil beda dari SQL NULL.
+    .bind((!nilai_baru.is_null()).then_some(nilai_baru))
     .execute(&mut **tx)
     .await
     .map_err(galat_server)?;

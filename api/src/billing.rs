@@ -243,6 +243,165 @@ pub fn hari_denda(hari_terlambat: i64, masa_tenggang: i64) -> i64 {
     (hari_terlambat - masa_tenggang).max(0)
 }
 
+/// Hari hingga plafon tercapai: 1%/hari plafon 30% → 30 (hari denda ke-30
+/// sudah kena plafon penuh). 0 bila tarif 0 (tak pernah tercapai).
+pub fn hari_hingga_plafon(p: &ParameterDenda) -> i64 {
+    let tarif_ratusan = persen_ke_ratusan(&p.tarif_persen);
+    let plafon_ratusan = persen_ke_ratusan(&p.plafon_persen);
+    if tarif_ratusan <= 0 {
+        return 0;
+    }
+    (plafon_ratusan + tarif_ratusan - 1) / tarif_ratusan
+}
+
+/// Pada hari denda ke berapa plafon tercapai (1%/hari plafon 30% → 30):
+/// dipakai menghitung sisa hari dan menjelaskan kapan denda berhenti.
+pub fn selisih_hari(awal: chrono::NaiveDate, sampai: chrono::NaiveDate) -> i64 {
+    // Eksak tanpa DST (Asia/Jakarta tak mengenal musim panas) — padanan
+    // WaktuSistem::selisihHari intdiv(detik, 86_400).
+    (sampai - awal).num_days()
+}
+
+/// Pola tagihan (K-14): `tanggal_1` (bawaan) atau `anniversary` —
+/// yang tersimpan di `tagihan.periode` adalah AWAL SIKLUS, bukan selalu
+/// tanggal 1. Masuk 31 Januari berarti siklus Februari mulai 28 Februari.
+pub mod pola {
+    use chrono::{Datelike, Duration, NaiveDate};
+
+    pub const TANGGAL_1: &str = "tanggal_1";
+    pub const ANNIVERSARY: &str = "anniversary";
+
+    /// Pola dari baris kebijakan `pola_tagihan`; nilai kosong/tak dikenal
+    /// berarti `tanggal_1` — kos yang belum menyentuh layar Kebijakan harus
+    /// tetap menagih seperti sebelum fitur ini ada.
+    pub fn dari(nilai: Option<&str>) -> &'static str {
+        match nilai {
+            Some(ANNIVERSARY) => ANNIVERSARY,
+            _ => TANGGAL_1,
+        }
+    }
+
+    fn hari_dalam_bulan(t: NaiveDate) -> i64 {
+        let (tahun, bulan) = (t.year(), t.month());
+        let (tahun_depan, bulan_depan) = if bulan == 12 {
+            (tahun + 1, 1)
+        } else {
+            (tahun, bulan + 1)
+        };
+        let awal_lusa =
+            NaiveDate::from_ymd_opt(tahun_depan, bulan_depan, 1).expect("tanggal valid");
+        (awal_lusa - NaiveDate::from_ymd_opt(tahun, bulan, 1).expect("tanggal valid")).num_days()
+    }
+
+    /// Awal bulan yang memuat `acuan`.
+    pub fn awal_bulan(acuan: NaiveDate) -> NaiveDate {
+        NaiveDate::from_ymd_opt(acuan.year(), acuan.month(), 1).expect("tanggal valid")
+    }
+
+    /// Akhir bulan yang memuat `acuan`.
+    pub fn akhir_bulan(acuan: NaiveDate) -> NaiveDate {
+        awal_bulan(acuan) + Duration::days(hari_dalam_bulan(acuan) - 1)
+    }
+
+    /// Awal siklus untuk bulan yang memuat `acuan`. Anniversary: tanggal
+    /// masuk dijepit ke hari-dalam-bulan (tanpa penjepitan, "tanggal 31" di
+    /// Februari menggelinding ke 3 Maret).
+    pub fn awal_siklus(pola: &str, tgl_masuk: NaiveDate, acuan: NaiveDate) -> NaiveDate {
+        let bulan = awal_bulan(acuan);
+        if pola != ANNIVERSARY {
+            return bulan;
+        }
+        let hari = (tgl_masuk.day() as i64).min(hari_dalam_bulan(bulan));
+        bulan + Duration::days(hari - 1)
+    }
+
+    /// Siklus paling awal yang boleh ditagih: tanggal masuk (anniversary)
+    /// atau tanggal 1 bulan masuk (tanggal_1).
+    pub fn siklus_pertama(pola: &str, tgl_masuk: NaiveDate) -> NaiveDate {
+        if pola == ANNIVERSARY {
+            tgl_masuk
+        } else {
+            awal_bulan(tgl_masuk)
+        }
+    }
+
+    /// Tanggal terbit hanya boleh MENUNDA, tidak pernah memajukan: siklus
+    /// yang mulai setelah tanggal terbit tetap terbit pada hari siklusnya —
+    /// menerbitkan lebih awal berarti menagih sebelum penghuni menempati.
+    pub fn tanggal_terbit(awal_siklus: NaiveDate, tanggal: Option<i64>) -> NaiveDate {
+        let Some(tanggal) = tanggal else {
+            return awal_siklus;
+        };
+        let hari = tanggal.min(hari_dalam_bulan(awal_siklus));
+        let calon = awal_bulan(awal_siklus) + Duration::days(hari - 1);
+        if calon < awal_siklus {
+            awal_siklus
+        } else {
+            calon
+        }
+    }
+}
+
+/// Hari tinggal pada bulan masuk, termasuk hari masuk: masuk tanggal 31 di
+/// bulan 31 hari = 1, bukan 0.
+pub fn hari_tinggal(tgl_masuk: chrono::NaiveDate) -> i64 {
+    let akhir = pola::akhir_bulan(tgl_masuk);
+    (akhir - tgl_masuk).num_days() + 1
+}
+
+/// Jatuh tempo menurut cara (T16): `tanggal_masuk` dijepit ke akhir bulan
+/// periode; `tanggal_tetap` dijepit hari-dalam-bulan; `akhir_bulan`.
+/// Pada bulan masuk, jatuh tempo tidak boleh mendahului tanggal masuk —
+/// tagihan "tanggal tetap 15" untuk penghuni yang masuk tanggal 16 akan
+/// lahir sudah terlambat, dan denda berjalan sebelum ia berutang.
+pub fn tanggal_jatuh_tempo_menurut(
+    cara: &str,
+    periode: chrono::NaiveDate,
+    tgl_masuk: chrono::NaiveDate,
+    tanggal_tetap: Option<i64>,
+) -> chrono::NaiveDate {
+    use chrono::{Datelike, Duration};
+    let awal_bulan = pola::awal_bulan(periode);
+    let mut jatuh_tempo = match cara {
+        "tanggal_masuk" => {
+            let hari = (tgl_masuk.day() as i64).min(pola::akhir_bulan(awal_bulan).day() as i64);
+            awal_bulan + Duration::days(hari - 1)
+        }
+        "tanggal_tetap" => {
+            let hari = (tanggal_tetap.unwrap_or(1)).min(pola::akhir_bulan(awal_bulan).day() as i64);
+            awal_bulan + Duration::days(hari - 1)
+        }
+        "akhir_bulan" => pola::akhir_bulan(awal_bulan),
+        lain => panic!("Cara jatuh tempo \"{lain}\" tidak dikenal."),
+    };
+    if awal_bulan.month() == tgl_masuk.month()
+        && awal_bulan.year() == tgl_masuk.year()
+        && jatuh_tempo < tgl_masuk
+    {
+        jatuh_tempo = tgl_masuk;
+    }
+    jatuh_tempo
+}
+
+/// Nama bulan Indonesia untuk label rincian (Laravel translatedFormat('F Y')).
+pub fn nama_bulan(bulan: u32) -> &'static str {
+    const NAMA: [&str; 12] = [
+        "Januari",
+        "Februari",
+        "Maret",
+        "April",
+        "Mei",
+        "Juni",
+        "Juli",
+        "Agustus",
+        "September",
+        "Oktober",
+        "November",
+        "Desember",
+    ];
+    NAMA[(bulan as usize - 1).min(11)]
+}
+
 /// Kelompok umur tunggakan (R-04) — batas inklusif kedua ujung: hari ke-30
 /// masih 0-30, ke-31 sudah 31-60. Negatif = belum jatuh tempo (kelompok
 /// tersendiri — orang yang belum waktunya bayar bukan penunggak).
@@ -283,6 +442,82 @@ mod tests {
         // mingguan: 350.000 × 31 / 7 = 1.550.000
         assert_eq!(hitung_sewa("mingguan", 350_000, 31, 31), 1_550_000);
         assert_eq!(hitung_sewa("harian", 50_000, 17, 31), 850_000);
+    }
+
+    #[test]
+    fn hari_tinggal_bulan_masuk() {
+        use chrono::NaiveDate;
+        let d = |s: &str| NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+        // Masuk 31 Jan → 1 hari; masuk 28 Feb (2027, bukan kabisat) → 1 hari.
+        assert_eq!(hari_tinggal(d("2027-01-31")), 1);
+        assert_eq!(hari_tinggal(d("2027-02-28")), 1);
+        assert_eq!(hari_tinggal(d("2027-03-15")), 17);
+        assert_eq!(hari_tinggal(d("2027-03-01")), 31);
+    }
+
+    #[test]
+    fn jatuh_tempo_bulan_masuk_dinaikkan() {
+        use chrono::NaiveDate;
+        let d = |s: &str| NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+        // Bulan masuk: tetap 15 < masuk 16 → dinaikkan ke 16 (bukan lahir telat).
+        let jt = tanggal_jatuh_tempo_menurut(
+            "tanggal_tetap",
+            d("2027-09-01"),
+            d("2027-09-16"),
+            Some(15),
+        );
+        assert_eq!(jt, d("2027-09-16"));
+        // Bulan berikutnya tetap tanggal 15.
+        let jt = tanggal_jatuh_tempo_menurut(
+            "tanggal_tetap",
+            d("2027-10-01"),
+            d("2027-09-16"),
+            Some(15),
+        );
+        assert_eq!(jt, d("2027-10-15"));
+        // tanggal_masuk: 31 dijepit ke 28 Februari.
+        let jt =
+            tanggal_jatuh_tempo_menurut("tanggal_masuk", d("2027-02-01"), d("2026-12-31"), None);
+        assert_eq!(jt, d("2027-02-28"));
+        // akhir_bulan.
+        let jt = tanggal_jatuh_tempo_menurut("akhir_bulan", d("2027-02-10"), d("2027-01-05"), None);
+        assert_eq!(jt, d("2027-02-28"));
+    }
+
+    #[test]
+    fn pola_anniversary_dijepit() {
+        use chrono::NaiveDate;
+        let d = |s: &str| NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+        // Masuk 31 Jan → siklus Februari mulai 28 Feb.
+        assert_eq!(
+            pola::awal_siklus(pola::ANNIVERSARY, d("2027-01-31"), d("2027-02-10")),
+            d("2027-02-28")
+        );
+        assert_eq!(
+            pola::awal_siklus(pola::TANGGAL_1, d("2027-01-31"), d("2027-02-10")),
+            d("2027-02-01")
+        );
+        // siklus pertama.
+        assert_eq!(
+            pola::siklus_pertama(pola::ANNIVERSARY, d("2027-03-15")),
+            d("2027-03-15")
+        );
+        assert_eq!(
+            pola::siklus_pertama(pola::TANGGAL_1, d("2027-03-15")),
+            d("2027-03-01")
+        );
+        // tanggal terbit hanya menunda.
+        assert_eq!(
+            pola::tanggal_terbit(d("2027-03-15"), Some(5)),
+            d("2027-03-15")
+        );
+        assert_eq!(
+            pola::tanggal_terbit(d("2027-03-15"), Some(20)),
+            d("2027-03-20")
+        );
+        // selisih hari eksak.
+        assert_eq!(selisih_hari(d("2027-03-15"), d("2027-04-01")), 17);
+        assert_eq!(selisih_hari(d("2027-03-15"), d("2027-03-14")), -1);
     }
 
     /// R-03: 1%/hari, plafon 30%, tenggang 7 — batas hari 7/8/30/37.
