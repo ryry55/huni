@@ -5,6 +5,9 @@ on:
     - cron: "0 6 * * 1" # Senin 13:00 WIB
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   cargo-audit:
     name: cargo audit
@@ -12,6 +15,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
-      - run: cargo install cargo-audit --locked
+      # rust-cache menyimpan ~/.cargo/bin, jadi cargo-audit tidak dipasang
+      # ulang tiap Senin; install hanya saat cache kosong.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: api
+      - name: Pasang cargo-audit bila belum ada di cache
+        run: command -v cargo-audit >/dev/null || cargo install cargo-audit --locked
       - run: cargo audit
         working-directory: api

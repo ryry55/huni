@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   deploy:
     name: Vercel deploy (container, sin1)
@@ -18,9 +21,22 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           if [ -z "$VERCEL_TOKEN" ]; then
-            echo "VERCEL_TOKEN belum diatur - deploy dilewati. Tambahkan secret VERCEL_TOKEN untuk mengaktifkan."
+            pesan="VERCEL_TOKEN belum diatur - deploy dilewati. Tambahkan secret VERCEL_TOKEN untuk mengaktifkan."
+            echo "$pesan"
+            echo "### Deploy API dilewati" >> "$GITHUB_STEP_SUMMARY"
+            echo "$pesan" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           npx vercel build --prebuilt --token "$VERCEL_TOKEN" --yes
           npx vercel deploy --prebuilt --prod --token "$VERCEL_TOKEN" --yes
         working-directory: api
+
+  web:
+    name: Build image SPA (gerbang)
+    # Publishing the SPA is still manual (README §Deploy); this job fails the
+    # run when the image stops building.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Build image web
+        run: docker build -t huni-web ./web
