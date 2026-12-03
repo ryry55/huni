@@ -32,7 +32,7 @@ pub async fn tagihan(
     peran(&pengguna, &["penghuni"])?;
 
     let sql = format!("{SQL_TAGIHAN} WHERE ko.penghuni_id = $1 ORDER BY t.periode DESC, t.id DESC");
-    let rows: Vec<BarisTagihan> = sqlx::query_as(&sql)
+    let rows: Vec<BarisTagihan> = sqlx::query_as(crate::sql_aman(sql))
         .bind(pengguna.user.penghuni_id.unwrap_or(0))
         .fetch_all(&state.db)
         .await

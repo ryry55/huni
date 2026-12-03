@@ -60,7 +60,7 @@ pub async fn index(
     }
     sql.push_str(" ORDER BY u.dibuat_pada DESC, u.id DESC");
 
-    let mut q = sqlx::query_as::<_, BarisUsulan>(&sql);
+    let mut q = sqlx::query_as::<_, BarisUsulan>(crate::sql_aman(sql));
     for b in &bind {
         q = q.bind(*b);
     }

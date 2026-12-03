@@ -567,7 +567,7 @@ async fn kebijakan_berlaku(
          ORDER BY k.kamar_id IS NULL ASC, k.berlaku_dari DESC, k.id DESC LIMIT 1",
         awal = awal_periode,
     );
-    let row: Option<BarisKebijakan> = sqlx::query_as(&sql)
+    let row: Option<BarisKebijakan> = sqlx::query_as(crate::sql_aman(sql))
         .fetch_optional(db)
         .await
         .map_err(galat_server)?;
@@ -961,7 +961,7 @@ pub async fn index(
         }
     }
     let sql = format!("{SQL_TAGIHAN} WHERE 1=1{syarat} ORDER BY t.periode DESC, t.id DESC");
-    let rows: Vec<BarisTagihan> = sqlx::query_as(&sql)
+    let rows: Vec<BarisTagihan> = sqlx::query_as(crate::sql_aman(sql))
         .fetch_all(&state.db)
         .await
         .map_err(galat_server)?;
@@ -1072,10 +1072,12 @@ pub async fn simpan(
         }
     };
 
-    let row: BarisTagihan = sqlx::query_as(&format!("{SQL_TAGIHAN} WHERE t.id = {tagihan_id}"))
-        .fetch_one(&state.db)
-        .await
-        .map_err(galat_server)?;
+    let row: BarisTagihan = sqlx::query_as(crate::sql_aman(format!(
+        "{SQL_TAGIHAN} WHERE t.id = {tagihan_id}"
+    )))
+    .fetch_one(&state.db)
+    .await
+    .map_err(galat_server)?;
     let rincian = muat_rincian(&state.db, std::slice::from_ref(&row))
         .await?
         .into_iter()
@@ -1404,7 +1406,7 @@ pub(crate) async fn ambil_terlihat(
             pengguna.user.penghuni_id.unwrap_or(0)
         )),
     }
-    let row: Option<BarisTagihan> = sqlx::query_as(&sql)
+    let row: Option<BarisTagihan> = sqlx::query_as(crate::sql_aman(sql))
         .fetch_optional(&state.db)
         .await
         .map_err(galat_server)?;
@@ -1586,7 +1588,7 @@ pub(crate) async fn catat_pembayaran(
             Some(t) => t,
             None => {
                 let sql = format!("{SQL_TAGIHAN} WHERE t.id = $1");
-                let row: BarisTagihan = sqlx::query_as(&sql)
+                let row: BarisTagihan = sqlx::query_as(crate::sql_aman(sql))
                     .bind(p.tagihan_id)
                     .fetch_one(&state.db)
                     .await

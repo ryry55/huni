@@ -63,10 +63,12 @@ pub async fn index(
     pengguna: Pengguna,
 ) -> Result<impl IntoResponse, (StatusCode, Json<Value>)> {
     peran(&pengguna, &["pemilik", "pengelola"])?;
-    let rows: Vec<BarisPenghuni> = sqlx::query_as(&format!("{SQL_PENGHUNI} ORDER BY p.nama, p.id"))
-        .fetch_all(&state.db)
-        .await
-        .map_err(galat_server)?;
+    let rows: Vec<BarisPenghuni> = sqlx::query_as(crate::sql_aman(format!(
+        "{SQL_PENGHUNI} ORDER BY p.nama, p.id"
+    )))
+    .fetch_all(&state.db)
+    .await
+    .map_err(galat_server)?;
     Ok((
         StatusCode::OK,
         Json(json!({ "data": rows.iter().map(baris_json).collect::<Vec<_>>() })),
@@ -80,11 +82,12 @@ pub async fn tampilkan(
     Path(id): Path<i64>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<Value>)> {
     peran(&pengguna, &["pemilik", "pengelola"])?;
-    let row: Option<BarisPenghuni> = sqlx::query_as(&format!("{SQL_PENGHUNI} WHERE p.id = $1"))
-        .bind(id)
-        .fetch_optional(&state.db)
-        .await
-        .map_err(galat_server)?;
+    let row: Option<BarisPenghuni> =
+        sqlx::query_as(crate::sql_aman(format!("{SQL_PENGHUNI} WHERE p.id = $1")))
+            .bind(id)
+            .fetch_optional(&state.db)
+            .await
+            .map_err(galat_server)?;
     match row {
         Some(r) => Ok((StatusCode::OK, Json(json!({ "data": baris_json(&r) })))),
         None => Err(galat_404()),
@@ -360,11 +363,12 @@ pub async fn ubah(
     let _ = email_lama;
     tx.commit().await.map_err(galat_server)?;
 
-    let row: Option<BarisPenghuni> = sqlx::query_as(&format!("{SQL_PENGHUNI} WHERE p.id = $1"))
-        .bind(id)
-        .fetch_optional(&state.db)
-        .await
-        .map_err(galat_server)?;
+    let row: Option<BarisPenghuni> =
+        sqlx::query_as(crate::sql_aman(format!("{SQL_PENGHUNI} WHERE p.id = $1")))
+            .bind(id)
+            .fetch_optional(&state.db)
+            .await
+            .map_err(galat_server)?;
     Ok((
         StatusCode::OK,
         Json(json!({
@@ -461,5 +465,5 @@ pub(crate) fn hash_sha256(s: &str) -> String {
     use sha2::{Digest, Sha256};
     let mut h = Sha256::new();
     h.update(s.as_bytes());
-    format!("{:x}", h.finalize())
+    crate::hex(h.finalize().as_ref())
 }

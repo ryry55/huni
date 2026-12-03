@@ -39,7 +39,10 @@ fn acak() -> u32 {
 }
 
 fn hash_sha256(s: &str) -> String {
-    format!("{:x}", Sha256::digest(s.as_bytes()))
+    Sha256::digest(s.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 async fn kirim(
@@ -930,12 +933,13 @@ async fn pemulihan_akun_dan_pdp() {
         ("notifications", "notifiable_id"),
         ("token_akun", "user_id"),
     ] {
-        let n: i64 =
-            sqlx::query_scalar(&format!("SELECT count(*) FROM {tabel} WHERE {kolom} = $1"))
-                .bind(k.id)
-                .fetch_one(&db)
-                .await
-                .unwrap();
+        let n: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT count(*) FROM {tabel} WHERE {kolom} = $1"
+        )))
+        .bind(k.id)
+        .fetch_one(&db)
+        .await
+        .unwrap();
         assert_eq!(n, 0, "{tabel}");
     }
     let (aktor, anon): (Option<i64>, String) = sqlx::query_as(

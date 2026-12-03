@@ -90,7 +90,7 @@ fn tanda_tangan_sah(order_id: &str, status_code: &str, gross: &str, signature: &
         return false;
     }
     let harapan = format!("{order_id}{status_code}{gross}{kunci}");
-    let harapan = format!("{:x}", Sha512::digest(harapan.as_bytes()));
+    let harapan = crate::hex(Sha512::digest(harapan.as_bytes()).as_ref());
     sama_waktu(harapan.as_bytes(), signature.as_bytes())
 }
 

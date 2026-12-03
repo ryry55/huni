@@ -86,7 +86,7 @@ pub(crate) fn bakar_waktu_sandi() {
 fn sha256_hex(s: &str) -> String {
     let mut h = Sha256::new();
     h.update(s.as_bytes());
-    format!("{:x}", h.finalize())
+    crate::hex(h.finalize().as_ref())
 }
 
 fn pecah_token(plain: &str) -> Option<(i64, &str)> {

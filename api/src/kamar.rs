@@ -52,10 +52,11 @@ pub async fn index(
     pengguna: Pengguna,
 ) -> Result<impl IntoResponse, (StatusCode, Json<Value>)> {
     peran(&pengguna, &["pemilik", "pengelola"])?;
-    let rows = sqlx::query_as::<_, BarisKamar>(&format!("{SQL_DAFTAR} ORDER BY k.nomor"))
-        .fetch_all(&state.db)
-        .await
-        .map_err(galat_server)?;
+    let rows =
+        sqlx::query_as::<_, BarisKamar>(crate::sql_aman(format!("{SQL_DAFTAR} ORDER BY k.nomor")))
+            .fetch_all(&state.db)
+            .await
+            .map_err(galat_server)?;
     let data: Vec<Value> = rows.into_iter().map(baris_json).collect();
     Ok((StatusCode::OK, Json(json!({ "data": data }))))
 }
@@ -67,11 +68,12 @@ pub async fn tampilkan(
     Path(id): Path<i64>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<Value>)> {
     peran(&pengguna, &["pemilik", "pengelola"])?;
-    let row = sqlx::query_as::<_, BarisKamar>(&format!("{SQL_DAFTAR} WHERE k.id = $1"))
-        .bind(id)
-        .fetch_optional(&state.db)
-        .await
-        .map_err(galat_server)?;
+    let row =
+        sqlx::query_as::<_, BarisKamar>(crate::sql_aman(format!("{SQL_DAFTAR} WHERE k.id = $1")))
+            .bind(id)
+            .fetch_optional(&state.db)
+            .await
+            .map_err(galat_server)?;
     match row {
         Some(r) => Ok((StatusCode::OK, Json(json!({ "data": baris_json(r) })))),
         None => Err((

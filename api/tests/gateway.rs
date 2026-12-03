@@ -229,11 +229,12 @@ async fn buat_transaksi(
     id
 }
 
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 fn tanda_tangan(order_id: &str, status_code: &str, gross: &str) -> String {
-    format!(
-        "{:x}",
-        Sha512::digest(format!("{order_id}{status_code}{gross}{KUNCI}").as_bytes())
-    )
+    hex(Sha512::digest(format!("{order_id}{status_code}{gross}{KUNCI}").as_bytes()).as_ref())
 }
 
 fn notifikasi(order_id: &str, gross: &str, transaction_status: &str, fraud: Option<&str>) -> Value {
