@@ -533,7 +533,7 @@ pub(crate) fn url_lampiran(id: i64) -> Result<Value, (StatusCode, Json<Value>)> 
 
 /// Lampiran pada daftar wajib membawa URL bertanda tangan seperti respons
 /// create — `<img :src="f.url">` di portal memakainya langsung.
-fn isi_url_foto(foto: Value) -> Result<Value, (StatusCode, Json<Value>)> {
+pub(crate) fn isi_url_foto(foto: Value) -> Result<Value, (StatusCode, Json<Value>)> {
     let Value::Array(items) = foto else {
         return Ok(foto);
     };

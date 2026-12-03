@@ -1,4 +1,4 @@
-﻿//! Kamar endpoints â€” KamarController + KamarResource parity (T2, REV-DAT-05).
+//! Kamar endpoints â€” KamarController + KamarResource parity (T2, REV-DAT-05).
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -36,7 +36,9 @@ SELECT k.id, k.nomor, k.tipe, k.status_huni, k.catatan, \
        (SELECT json_agg(json_build_object('id', f.id, 'nama', f.nama, 'ikon', f.ikon) ORDER BY f.urutan) \
           FROM kamar_fasilitas kf JOIN fasilitas f ON f.id = kf.fasilitas_id WHERE kf.kamar_id = k.id) AS fasilitas, \
        (SELECT json_build_object('id', lk.id, 'deskripsi', lk.deskripsi, 'dilaporkan_pada', lk.created_at, \
-                                 'pelapor', u2.name, 'foto', '[]'::json) \
+                                 'pelapor', u2.name, 'foto', \
+                                 COALESCE((SELECT json_agg(json_build_object('id', lp.id, 'nama_asli', lp.nama_asli, 'mime', lp.mime, 'ukuran', lp.ukuran)) \
+                                           FROM lampiran_kerusakan lp WHERE lp.laporan_kerusakan_id = lk.id), '[]'::json)) \
           FROM laporan_kerusakan lk LEFT JOIN users u2 ON u2.id = lk.dilaporkan_oleh \
          WHERE lk.kamar_id = k.id AND lk.selesai_pada IS NULL \
          ORDER BY lk.id DESC LIMIT 1) AS laporan_terbuka \
@@ -57,7 +59,10 @@ pub async fn index(
             .fetch_all(&state.db)
             .await
             .map_err(galat_server)?;
-    let data: Vec<Value> = rows.into_iter().map(baris_json).collect();
+    let data: Vec<Value> = rows
+        .into_iter()
+        .map(baris_json)
+        .collect::<Result<Vec<_>, _>>()?;
     Ok((StatusCode::OK, Json(json!({ "data": data }))))
 }
 
@@ -75,7 +80,7 @@ pub async fn tampilkan(
             .await
             .map_err(galat_server)?;
     match row {
-        Some(r) => Ok((StatusCode::OK, Json(json!({ "data": baris_json(r) })))),
+        Some(r) => Ok((StatusCode::OK, Json(json!({ "data": baris_json(r)? })))),
         None => Err((
             StatusCode::NOT_FOUND,
             Json(json!({ "message": "Kamar tidak ditemukan." })),
@@ -339,7 +344,7 @@ pub async fn ubah(
 
 // --- helpers -------------------------------------------------------------
 
-fn baris_json(r: BarisKamar) -> Value {
+fn baris_json(r: BarisKamar) -> Result<Value, (StatusCode, Json<Value>)> {
     let (
         id,
         nomor,
@@ -353,7 +358,16 @@ fn baris_json(r: BarisKamar) -> Value {
         fasilitas,
         laporan,
     ) = r;
-    json!({
+    let laporan = match laporan {
+        Some(Value::Object(mut o)) => {
+            if let Some(foto) = o.remove("foto") {
+                o.insert("foto".to_string(), crate::kerusakan::isi_url_foto(foto)?);
+            }
+            Some(Value::Object(o))
+        }
+        lain => lain,
+    };
+    Ok(json!({
         "id": id, "nomor": nomor, "tipe": tipe, "status_huni": status_huni, "catatan": catatan,
         "penghuni": penghuni_id.map(|i| json!({ "id": i, "nama": penghuni_nama })),
         "tarif_terakhir": tarif_nilai.zip(tarif_berlaku).map(|(n, d)| json!({
@@ -361,7 +375,7 @@ fn baris_json(r: BarisKamar) -> Value {
         })),
         "fasilitas": fasilitas.unwrap_or_else(|| json!([])),
         "laporan_terbuka": laporan,
-    })
+    }))
 }
 
 /// `nilai_baru` carries all stored columns, not just what the client sent.

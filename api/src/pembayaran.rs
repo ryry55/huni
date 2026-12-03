@@ -325,7 +325,7 @@ pub async fn tunai_saya(
             "meta": {
                 "penerima_id": pengguna.user.id,
                 "penerima_nama": pengguna.user.name,
-                "simulasi": false,
+                "simulasi": crate::simulasi::aktif(),
                 "demo_mode": demo_mode()
             }
         })),
@@ -516,7 +516,7 @@ pub(crate) async fn susun_rekap(
         "tunai_di_tangan": tunai_di_tangan,
         "piutang": piutang,
         "hunian": hunian,
-        "simulasi": false,
+        "simulasi": crate::simulasi::aktif(),
         "demo_mode": demo_mode()
     }))
 }

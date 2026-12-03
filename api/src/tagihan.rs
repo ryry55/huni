@@ -99,13 +99,20 @@ fn tanggal(s: &str) -> NaiveDate {
     NaiveDate::parse_from_str(s, "%Y-%m-%d").expect("tanggal dari basis data valid")
 }
 
-/// Tanggal hari ini menurut WIB — satu-satunya jam bisnis aplikasi. Container
-/// deploy berjalan di UTC; tanggal UTC membuat denda dan validasi tanggal
-/// pembayaran meleset antara 00:00–07:00 WIB.
-pub(crate) fn hari_ini() -> NaiveDate {
+/// Tanggal hari ini menurut WIB tanpa simulasi — dipakai mode demo untuk
+/// mengumumkan tanggal sistem yang sebenarnya lewat `X-Tanggal-Sistem`.
+pub(crate) fn hari_ini_sistem() -> NaiveDate {
     chrono::Utc::now()
         .with_timezone(&chrono::FixedOffset::east_opt(7 * 3600).expect("offset WIB tetap"))
         .date_naive()
+}
+
+/// Tanggal hari ini menurut WIB — satu-satunya jam bisnis aplikasi. Container
+/// deploy berjalan di UTC; tanggal UTC membuat denda dan validasi tanggal
+/// pembayaran meleset antara 00:00–07:00 WIB. Mode demo dapat menggeser
+/// tanggal per-request lewat `X-Simulasi-Tanggal`.
+pub(crate) fn hari_ini() -> NaiveDate {
+    crate::simulasi::tanggal().unwrap_or_else(hari_ini_sistem)
 }
 
 pub(crate) fn demo_mode() -> bool {
@@ -928,7 +935,7 @@ pub async fn index(
     match pengguna.user.peran.as_str() {
         "pemilik" | "pengelola" => {}
         _ => syarat.push_str(&format!(
-            " ko.penghuni_id = {}",
+            " AND ko.penghuni_id = {}",
             pengguna.user.penghuni_id.unwrap_or(0)
         )),
     }
@@ -938,11 +945,7 @@ pub async fn index(
                 let id: i64 = v
                     .parse()
                     .map_err(|_| galat_bidang("Kontrak tidak ditemukan.", "kontrak_id"))?;
-                if syarat.is_empty() {
-                    syarat.push_str(&format!(" t.kontrak_id = {id}"));
-                } else {
-                    syarat.push_str(&format!(" AND t.kontrak_id = {id}"));
-                }
+                syarat.push_str(&format!(" AND t.kontrak_id = {id}"));
             }
             // Satu bulan, bukan satu tanggal: pola anniversary menempatkan
             // periode di tanggal mana pun.
@@ -950,15 +953,9 @@ pub async fn index(
                 let d = NaiveDate::parse_from_str(v, "%Y-%m-%d")
                     .map_err(|_| galat_bidang("Format periode harus YYYY-MM-DD.", "periode"))?;
                 let (awal, akhir) = (pola::awal_bulan(d), pola::akhir_bulan(d));
-                if syarat.is_empty() {
-                    syarat.push_str(&format!(
-                        " t.periode >= '{awal}' AND t.periode <= '{akhir}'"
-                    ));
-                } else {
-                    syarat.push_str(&format!(
-                        " AND t.periode >= '{awal}' AND t.periode <= '{akhir}'"
-                    ));
-                }
+                syarat.push_str(&format!(
+                    " AND t.periode >= '{awal}' AND t.periode <= '{akhir}'"
+                ));
             }
             _ => {}
         }
@@ -1005,7 +1002,7 @@ pub async fn index(
             Json(json!({
                 "data": data,
                 "meta": {
-                    "tanggal_acuan": hari.to_string(), "simulasi": false, "demo_mode": demo_mode(),
+                    "tanggal_acuan": hari.to_string(), "simulasi": crate::simulasi::aktif(), "demo_mode": demo_mode(),
                     "per_page": per_page, "halaman": halaman,
                     "halaman_terakhir": (total + per_page - 1) / per_page, "total": total,
                 }
@@ -1023,7 +1020,7 @@ pub async fn index(
         StatusCode::OK,
         Json(json!({
             "data": data,
-            "meta": { "tanggal_acuan": hari.to_string(), "simulasi": false, "demo_mode": demo_mode() }
+            "meta": { "tanggal_acuan": hari.to_string(), "simulasi": crate::simulasi::aktif(), "demo_mode": demo_mode() }
         })),
     )
         .into_response())
@@ -1317,7 +1314,7 @@ pub async fn terbitkan(
                 "rincian": hasil.rincian, "label_periode": label_periode,
             },
             "meta": {
-                "tanggal_acuan": hari_ini().to_string(), "simulasi": false, "demo_mode": demo_mode()
+                "tanggal_acuan": hari_ini().to_string(), "simulasi": crate::simulasi::aktif(), "demo_mode": demo_mode()
             }
         })),
     )
@@ -1517,18 +1514,27 @@ pub(crate) async fn catat_pembayaran(
     let mut tx = state.db.begin().await.map_err(TolakanPembayaran::Gagal)?;
     // Baca ulang dengan kunci: dua pembayaran bersamaan sama-sama membaca
     // sisa lama tanpa ini. FOR UPDATE OF t hanya baris tagihan, bukan join.
-    let terkunci: Option<(String, i64, Option<String>, i64)> = sqlx::query_as(
-        "SELECT t.status, t.pokok::bigint, t.total_final::text, \
-                COALESCE((SELECT SUM(jumlah) FROM pembayaran pm WHERE pm.tagihan_id = t.id), 0)::bigint \
+    let terkunci: Option<(String, i64, Option<String>)> = sqlx::query_as(
+        "SELECT t.status, t.pokok::bigint, t.total_final::text \
          FROM tagihan t WHERE t.id = $1 FOR UPDATE OF t",
     )
     .bind(p.tagihan_id)
     .fetch_optional(&mut *tx)
     .await
     .map_err(TolakanPembayaran::Gagal)?;
-    let Some((status_sebelum, pokok, total_final, dibayar)) = terkunci else {
+    let Some((status_sebelum, pokok, total_final)) = terkunci else {
         return Err(TolakanPembayaran::TidakDitemukan);
     };
+    // Snapshot BARU setelah kunci didapat. Subquery SUM di SELECT yang sama
+    // memakai snapshot sebelum lock menunggu, sehingga dua pembayaran serentak
+    // sama-sama melihat nol dan keduanya diterima (uji-balapan-t5).
+    let dibayar: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(jumlah), 0)::bigint FROM pembayaran WHERE tagihan_id = $1",
+    )
+    .bind(p.tagihan_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(TolakanPembayaran::Gagal)?;
 
     let penerima = p.diterima_oleh.or({
         if p.metode == "tunai" {
@@ -1878,7 +1884,7 @@ pub async fn bayar(
                 "tagihan": tagihan,
             },
             "meta": {
-                "tanggal_acuan": hari_ini().to_string(), "simulasi": false, "demo_mode": demo_mode()
+                "tanggal_acuan": hari_ini().to_string(), "simulasi": crate::simulasi::aktif(), "demo_mode": demo_mode()
             }
         })),
     )

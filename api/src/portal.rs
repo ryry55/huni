@@ -58,7 +58,7 @@ pub async fn tagihan(
             "data": data,
             "meta": {
                 "tanggal_acuan": hari.to_string(),
-                "simulasi": false,
+                "simulasi": crate::simulasi::aktif(),
                 "demo_mode": demo_mode(),
             }
         })),

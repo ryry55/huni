@@ -38,25 +38,26 @@ pub async fn index(
          FROM usulan_perubahan u",
     );
     let mut bind: Vec<i64> = Vec::new();
+    let mut syarat: Vec<String> = Vec::new();
     if !pemilik {
         bind.push(pengguna.user.id);
-        sql.push_str(&format!(" WHERE u.diajukan_oleh = ${}", bind.len()));
+        syarat.push(format!("u.diajukan_oleh = ${}", bind.len()));
     }
     match status {
-        "kedaluwarsa" => tambah_syarat(
-            &mut sql,
-            &mut bind,
-            "u.status = 'menunggu' AND u.kedaluwarsa_pada < now()",
-        ),
-        "menunggu" => tambah_syarat(
-            &mut sql,
-            &mut bind,
-            "u.status = 'menunggu' AND u.kedaluwarsa_pada >= now()",
-        ),
-        "disetujui" | "ditolak" => {
-            tambah_syarat(&mut sql, &mut bind, &format!("u.status = '{status}'"))
+        "kedaluwarsa" => {
+            syarat.push("u.status = 'menunggu' AND u.kedaluwarsa_pada < now()".to_string())
         }
+        "menunggu" => {
+            syarat.push("u.status = 'menunggu' AND u.kedaluwarsa_pada >= now()".to_string())
+        }
+        "disetujui" | "ditolak" => syarat.push(format!("u.status = '{status}'")),
         _ => {}
+    }
+    // Rakit WHERE sekali di akhir: subquery di SELECT juga memuat kata WHERE,
+    // jadi menebak dari isi string SQL pernah menempelkan AND tanpa WHERE (500).
+    if !syarat.is_empty() {
+        sql.push_str(" WHERE ");
+        sql.push_str(&syarat.join(" AND "));
     }
     sql.push_str(" ORDER BY u.dibuat_pada DESC, u.id DESC");
 
@@ -115,16 +116,6 @@ fn usulan_json(r: &BarisUsulan) -> Value {
         "diputuskan_oleh": if r.9.is_some() { json!({ "id": null, "nama": r.9 }) } else { Value::Null },
         "payload": r.10.clone().unwrap_or(Value::Null),
     })
-}
-
-fn tambah_syarat(sql: &mut String, bind: &mut Vec<i64>, syarat: &str) {
-    if sql.contains(" WHERE ") {
-        sql.push_str(" AND ");
-    } else {
-        sql.push_str(" WHERE ");
-    }
-    let _ = bind;
-    sql.push_str(syarat);
 }
 
 /// POST /api/usulan/{usulan}/setujui — peran pemilik (T26 inti: pengusul tak

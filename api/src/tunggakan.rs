@@ -115,7 +115,7 @@ async fn susun(state: &AppState) -> Result<Value, (StatusCode, Json<Value>)> {
 
     Ok(json!({
         "tanggal_acuan": hari.to_string(),
-        "simulasi": false,
+        "simulasi": crate::simulasi::aktif(),
         "demo_mode": demo_mode(),
         "kelompok": kelompok_isi,
         "ringkasan": {
