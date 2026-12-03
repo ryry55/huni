@@ -6,9 +6,11 @@ use sqlx::postgres::PgPoolOptions;
 
 pub mod auth;
 pub mod error;
+pub mod fasilitas;
 pub mod health;
 pub mod identitas;
 pub mod kamar;
+pub mod kerusakan;
 pub mod pengguna;
 
 /// The eight capabilities — closed list, CHECK-enforced in the database.
@@ -49,6 +51,31 @@ pub fn router(state: AppState) -> Router {
             "/api/kamar/{kamar}/tarif-berlaku",
             get(kamar::tarif_berlaku),
         )
+        .route(
+            "/api/kamar/{kamar}/fasilitas",
+            axum::routing::put(fasilitas::pasang_untuk_kamar),
+        )
+        .route(
+            "/api/fasilitas",
+            get(fasilitas::index).post(fasilitas::simpan),
+        )
+        .route(
+            "/api/fasilitas/{id}",
+            axum::routing::put(fasilitas::ubah).delete(fasilitas::hapus),
+        )
+        .route(
+            "/api/laporan-kerusakan",
+            get(kerusakan::index).post(kerusakan::simpan),
+        )
+        .route(
+            "/api/laporan-kerusakan/{laporan}/selesai",
+            post(kerusakan::selesai),
+        )
+        .route(
+            "/api/penghuni/laporan-kerusakan",
+            get(kerusakan::index_penghuni).post(kerusakan::simpan_penghuni),
+        )
+        .route("/api/lampiran-kerusakan/{id}", get(kerusakan::lampiran))
         .with_state(state)
 }
 
