@@ -665,28 +665,26 @@ pub async fn verifikasi(
     } else {
         "Pembayaran ditolak saat pemeriksaan"
     };
-    let isi = json!({
-        "peristiwa": "pembayaran.diverifikasi",
-        "label_peristiwa": "Pembayaran diperiksa",
-        "judul": judul,
-        "pesan": format!(
-            "{} memeriksa {}: {}.",
-            pengguna.user.name,
-            pesan_ringkas,
-            if keputusan == "terima" { "diterima" } else { "ditolak" }
-        ),
-        "tautan": "/pemilik/rekap"
-    });
+    let pesan = format!(
+        "{} memeriksa {}: {}.",
+        pengguna.user.name,
+        pesan_ringkas,
+        if keputusan == "terima" {
+            "diterima"
+        } else {
+            "ditolak"
+        }
+    );
     for uid in penerima {
         if unik.insert(uid) {
-            sqlx::query(
-                "INSERT INTO notifications (id, type, notifiable_type, notifiable_id, data, created_at, updated_at) \
-                 VALUES ($1::uuid, 'App\\Notifications\\NotifikasiKos', 'App\\Models\\User', $2, $3, now(), now())",
+            crate::notifikasi::kirim_in_app(
+                &mut tx,
+                uid,
+                "pembayaran.diverifikasi",
+                judul,
+                &pesan,
+                Some("/pemilik/rekap"),
             )
-            .bind(uuid::Uuid::new_v4().to_string())
-            .bind(uid)
-            .bind(isi.to_string())
-            .execute(&mut *tx)
             .await
             .map_err(galat_server)?;
         }

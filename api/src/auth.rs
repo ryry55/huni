@@ -74,6 +74,12 @@ static PEMBATAS: LazyLock<PembatasMasuk> = LazyLock::new(|| PembatasMasuk {
 static SANDI_TIRUAN: LazyLock<String> =
     LazyLock::new(|| bcrypt::hash("sandi-tiruan-untuk-menyamakan-waktu", 12).unwrap());
 
+/// `PembatasMasuk::userTidakDikenal` — bakar waktu bcrypt yang sama untuk
+/// email tak terdaftar supaya lama respons tidak membocorkan keberadaannya.
+pub(crate) fn bakar_waktu_sandi() {
+    let _ = verify("sandi", &SANDI_TIRUAN);
+}
+
 /// Sanctum-compatible tokens: plaintext is `<token-row-id>|<random>`, and the
 /// DB stores sha256(<random>) only — tokens issued by the Laravel original
 /// stay valid here, and ours stay valid there.
@@ -249,7 +255,7 @@ fn bearer(headers: &HeaderMap) -> Option<String> {
     Some(v.to_string())
 }
 
-fn ip_pemanggil(headers: &HeaderMap) -> String {
+pub(crate) fn ip_pemanggil(headers: &HeaderMap) -> String {
     headers
         .get("x-forwarded-for")
         .and_then(|v| v.to_str().ok())

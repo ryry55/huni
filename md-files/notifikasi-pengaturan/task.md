@@ -1,5 +1,7 @@
 # PR #16 — Kotak masuk notifikasi & pengaturan kanal (T25)
 
+Status: **SUDAH diimplementasi** (`api/src/notifikasi.rs`, tes `api/tests/notifikasi.rs`).
+
 ## Endpoint (5)
 
 | # | Endpoint | Middleware | Catatan |
@@ -119,3 +121,9 @@ Matriks = nilai efektif: baris `pengaturan_notifikasi` bila ada → bool aktif; 
 - 404 notification: pesan ModelNotFound verbatim dengan uuid.
 - `meta.belum_dibaca` global (bukan halaman).
 - CI hijau.
+
+**Catatan implementasi PR #16**:
+- `api/src/notifikasi.rs` memuat 5 handler + `kirim_in_app`/`kanal_aktif` untuk modul lain. `pembayaran::verifikasi` sekarang memanggil helper itu, sehingga preferensi `in_app` benar-benar menyaring penerima (bukan hanya tabel pengaturan).
+- Rute modul ini memakai `PenggunaAuth` (auth tanpa gerbang `wajib_ganti_sandi`) supaya kotak masuk bisa dibaca saat akun ditahan — padanan Laravel yang mendaftarkannya di luar middleware WGS.
+- `saja_belum_dibaca` menerima `1/true/on/yes` dan `0/false/off/no` (task menyebut truthy Laravel); nilai lain 422.
+- Email belum dikirim: SMTP masih ditunda (D9). Preferensi `email` disimpan dan matriks efektif sudah benar; saat transport email ditambahkan, `kirim_in_app` tinggal diikuti pengiriman setelah commit.

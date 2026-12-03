@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
+pub mod akun;
 pub mod aturan;
 pub mod audit;
 pub mod auth;
@@ -18,6 +19,7 @@ pub mod kebijakan;
 pub mod kerusakan;
 pub mod kontrak;
 pub mod kripto;
+pub mod notifikasi;
 pub mod pembayaran;
 pub mod pengelola;
 pub mod pengguna;
@@ -61,7 +63,23 @@ pub fn router(state: AppState) -> Router {
         .route("/api/identitas-kos", get(identitas::tampilkan))
         .route("/api/login", post(auth::masuk))
         .route("/api/logout", post(auth::keluar))
+        .route("/api/lupa-sandi", post(akun::lupa_sandi))
+        .route("/api/periksa-token", post(akun::periksa_token))
+        .route("/api/atur-sandi", post(akun::atur_sandi))
+        .route("/api/ganti-sandi", post(akun::ganti_sandi))
+        .route("/api/persetujuan-pdp", post(akun::setujui_pdp))
+        .route(
+            "/api/pdp/data-saya",
+            get(akun::data_saya).delete(akun::hapus_saya),
+        )
         .route("/api/me", get(auth::saya))
+        .route("/api/notifikasi", get(notifikasi::index))
+        .route("/api/notifikasi/baca-semua", post(notifikasi::baca_semua))
+        .route("/api/notifikasi/{notifikasi}/baca", post(notifikasi::baca))
+        .route(
+            "/api/pengaturan-notifikasi",
+            get(notifikasi::pengaturan_show).put(notifikasi::pengaturan_update),
+        )
         .route("/api/kamar", get(kamar::index).post(kamar::simpan))
         .route("/api/kamar/{kamar}", get(kamar::tampilkan).put(kamar::ubah))
         .route(

@@ -1,5 +1,7 @@
 # PR #17 — Pemulihan akses, ganti sandi, dan hak subjek data PDP (T27, T28)
 
+Status: **SUDAH diimplementasi** (`api/src/akun.rs`, tes `api/tests/akun.rs`).
+
 ## Endpoint (7)
 
 | # | Endpoint | Middleware | Catatan |
@@ -156,3 +158,9 @@ Tanpa baris log_audit baru (anonimisasi langkah 2 satu-satunya sentuhan).
 - hapus-saya: seluruh langkah tx dalam satu commit; NAMA_ANON 'pengguna dihapus'; users tidak ter-DELETE.
 - persetujuan idempoten.
 - CI hijau.
+
+**Catatan implementasi PR #17**:
+- `api/src/akun.rs` memuat 7 handler. Rute `ganti-sandi`, `persetujuan-pdp`, dan `pdp/*` memakai `PenggunaAuth` (auth tanpa gerbang `wajib_ganti_sandi`), jadi akun yang ditahan tetap bisa memakainya.
+- Rate limiter in-process (`PembatasAkun`) meniru `RateLimiter` cache: tautan 3/jam per email lower-case, periksa-token 20/menit per IP. `shortcut:` multi-instance butuh cache bersama.
+- `lupa-sandi` selalu 200; email tak terdaftar membakar waktu bcrypt. Token ditulis dengan hash SHA-256 (aktivasi 7 hari, reset 60 menit). Pengiriman email masih ditunda (D9/SMTP), jadi `kirimAman` mencatat warning dan permintaan tetap sukses.
+- `hapus-saya` menjalankan urutan anonimisasi Laravel dalam satu tx: `SET LOCAL kos.anonimisasi`, update `log_audit`, anonimkan penghuni, putus token/notifikasi, lalu update `users` (baris tetap). Konfirmasi divalidasi sebelum alasan 409.
