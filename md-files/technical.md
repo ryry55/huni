@@ -1,7 +1,7 @@
 # Technical Spec
 
 How Huni (Rust rewrite) is built and deployed.
-Last updated: 2026-12-01 · What it does: `functional.md` · Look and feel: `uix.md`
+Last updated: 2026-12-03 · What it does: `functional.md` · Look and feel: `uix.md`
 
 ## 1. Stack
 
@@ -15,8 +15,8 @@ Last updated: 2026-12-01 · What it does: `functional.md` · Look and feel: `uix
 | Deploy | Vercel container runtime, region sin1, same path as the Laravel original |
 | CI | GitHub Actions — see §5 |
 
-The Laravel original (`project_rpl`) stays live and serving users until the rewrite
-reaches full parity (101 endpoints), then is retired.
+The rewrite implements the full 101-endpoint surface. The Laravel original
+(`project_rpl`) stays live and serving users until the cutover, then is retired.
 
 ## 2. Repository
 
@@ -71,8 +71,9 @@ Vercel cron; the rewrite keeps one mechanism: Vercel cron calling a
 secret-guarded route, the pattern the original's `vercel.json` already uses.
 The backup is a deliberate improvement, not parity (owner decision, 1 Dec 2026):
 the original wrote it to the container's own disk, where it evaporated on
-restart; the rewrite writes to object storage — the provider is chosen in the
-backup task's Decisions table.
+restart; the rewrite writes to Cloudflare R2 (`backup/task.md` B1), 14-day
+retention. `api/Dockerfile` installs `postgresql-client` so `pg_dump` exists in
+the deploy image. A zero-byte dump is a failure, never an upload.
 
 ## 5. CI/CD
 
@@ -81,8 +82,9 @@ off; only CI deploys.
 
 - **PR gate** (`ci.yml`): rustfmt --check, clippy -D warnings, `cargo test` against
   a Postgres service container (baseline schema), eslint + vitest + build of `web/`,
-  semgrep (security rules + secret detection), then all 34 E2E scripts against a
-  locally-run Rust build. Merge to `main` requires the gate green.
+  semgrep (security rules + secret detection), then the API smoke script against a
+  locally-run Rust build. The 34 CDP scripts need a browser plus the SPA and stay a
+  manual/cutover gate. Merge to `main` requires the CI jobs green.
 - **Deploy** (`deploy.yml`): on push to `main`, after the same gate: `vercel build
   --prebuilt` + `vercel deploy --prod` from CI. No other deploy path exists.
 - **Weekly:** Dependabot (cargo, npm, actions) + scheduled `cargo audit`.

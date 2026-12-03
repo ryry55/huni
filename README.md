@@ -1,8 +1,37 @@
 # Huni
 
-Kos management app — Rust (axum) rewrite of the Laravel original (`project_rpl`),
-same product, same database schema, same 34 E2E scripts. Specs live in `md-files/`
-(requirement → functional → technical → uix; one `task.md` per feature).
+Kos management app — Rust (axum) API, Vue 3 SPA, PostgreSQL. Full parity with the
+Laravel original (`project_rpl`): same database schema, same API paths and payloads,
+same 101 endpoints, one kos per installation.
+
+Huni is for the owner (and optional managers with eight per-capability grants) and
+their tenants: rooms, facilities, damage reports, tenants, contracts, rates, policy,
+invoices, payments, arrears, online payment, notifications, audit and the PDP portal.
+The specs live in `md-files/` and are final: `requirement.md` → `functional.md` →
+`technical.md` → `uix.md`, plus one `task.md` per feature with its decisions and
+acceptance.
+
+## Features
+
+- Setup checklist (`/penyiapan`) that names what is still missing and what comes first.
+- Rooms, facilities, damage reports with photo attachments (signed, time-limited URLs).
+- Tenants and contracts; scheduled contracts become active daily at 00:05 WIB.
+- Rates, cost components and policy: append-only history; managers propose, the owner
+  approves or rejects within 7 days. Penalty preview uses the same calculator as invoices.
+- Invoices: prorata first month, penalty (grace, cap), waive with reason, bulk publish,
+  cancel. One invoice per contract+period, enforced by a partial unique index.
+- Payments: cash/transfer/QRIS, verification as a note, reversing rows, arrears aging and
+  CSV export. Status is always derived from `SUM(payments)`.
+- Online payment via Midtrans Snap: one pending transaction per invoice, SHA512-checked
+  webhook, money recorded only on settlement.
+- Manager accounts and the closed list of eight capabilities; the owner alone decides
+  rates, policy, bank accounts and penalties.
+- Audit log (append-only at DB level), in-app notifications with per-channel settings,
+  PDP consent, data view and account deletion that keeps the money records.
+- Daily jobs (Asia/Jakarta): contracts 00:05, invoices 00:10, database backup 02:00.
+  The backup is a deliberate improvement over the original: it goes to object storage
+  (Cloudflare R2), not a container disk that disappears on restart.
+- Installable PWA shell for the tenant portal.
 
 ## Run (local, verified recipe)
 
@@ -19,6 +48,7 @@ docker exec huni-db psql -U huni -d huni_test -v ON_ERROR_STOP=1 -f /seed.sql
 # 2. API (listens on :8080)
 cd api
 $env:DATABASE_URL = "postgres://huni:huni@localhost:5433/huni_test"   # PowerShell
+$env:APP_KEY = "base64:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
 cargo run
 
 # 3. Web (listens on :5173, proxies /api to :8080)
@@ -26,27 +56,71 @@ cd web && npm install && npm run dev
 ```
 
 Demo login: `pemilik@kos.test`, `pengelola@kos.test`, `penghuni@kos.test` —
-password `password` for all (documented demo accounts, see SPEC).
+password `password` for all (documented demo accounts, see SPEC). Set
+`VITE_MODE_DEMO=true` to show the demo hint on the login screen.
 
-Tests: `cargo test` in `api/` with `DATABASE_URL` set; `npm run periksa` in `web/`;
-API smoke: `node tests-e2e/uji-api-skeleton.mjs` with the API running.
+## Environment
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `DATABASE_URL` | yes | PostgreSQL connection string |
+| `APP_KEY` | yes | AES key for encrypted device credentials (`base64:` + 32 bytes) |
+| `HUNI_LAMPIRAN_KUNCI` | production | HMAC key for damage-report photo URLs (dev default exists) |
+| `PORT` | no | API port, default 8080 |
+| `DEMO_MODE` | no | `1` exposes the demo date shift (`X-Simulasi-Tanggal`) |
+| `CRON_SECRET` | deploy | Bearer secret for `/api/cron/*`; empty means 503 |
+| `MIDTRANS_SERVER_KEY` | online pay | Midtrans server key; empty means 503 with an explanation |
+| `MIDTRANS_IS_PRODUCTION` | no | `true` uses the production Snap host |
+| `MIDTRANS_SNAP_URL` | no | override the Snap endpoint |
+| `MIDTRANS_KEDALUWARSA_MENIT` | no | payment link lifetime, default 1440 |
+| `BACKUP_BUCKET` / `BACKUP_ENDPOINT` | backup | S3-compatible bucket and endpoint (R2) |
+| `BACKUP_ACCESS_KEY_ID` / `BACKUP_SECRET_ACCESS_KEY` | backup | R2 credentials |
+| `BACKUP_REGION` | no | default `auto` |
+| `BACKUP_SIMPAN_HARI` | no | retention in days, default 14 |
+| `PG_DUMP_BIN` | no | `pg_dump` path; the API image installs `postgresql-client` |
+
+## Tests
+
+```
+# API: unit + integration (needs DATABASE_URL and the loaded baseline+seed)
+cd api && cargo test
+
+# Web: eslint, vitest, production build
+cd web && npm run lint && npm run test -- --run && npm run build
+
+# API smoke against a running server
+node tests-e2e/uji-api-skeleton.mjs        # API_URL=http://localhost:8080
+```
+
+`tests-e2e/` also holds the CDP browser scripts (the original suite, moved as-is).
+They expect the SPA and API running and a local Chrome; CI runs the API smoke, not
+the browser suite.
+
+## Deploy
+
+CI (`.github/workflows/ci.yml`) is the only gate; `main` requires it green. Deploy
+runs on push to `main` (`.github/workflows/deploy.yml`) with `vercel build --prebuilt`
+from `api/` — the API image is `api/Dockerfile` (Rust build + `postgresql-client` for
+`pg_dump`). Set `VERCEL_TOKEN` to activate deploys; Vercel cron reads `api/vercel.json`:
+
+| Route | WIB | UTC |
+|---|---|---|
+| `/api/cron/kontrak` | 00:05 | `5 17 * * *` |
+| `/api/cron/tagihan` | 00:10 | `10 17 * * *` |
+| `/api/cron/backup` | 02:00 | `0 19 * * *` |
+
+The SPA builds with `web/Dockerfile` (Vite → nginx, proxies `/api`).
 
 ## Layout
 
 ```
-md-files/            specs + per-feature task.md
-api/                 Rust (axum) — health, identitas-kos, login/logout/me so far
-web/                 Vue 3 SPA, moved as-is from project_rpl
+md-files/            final specs + per-feature task.md (decisions, acceptance)
+api/                 Rust (axum): routes, domain modules, tests, Dockerfile, vercel.json
+web/                 Vue 3 SPA (views, komponen, style.css, PWA)
 tests-e2e/           34 CDP browser scripts + _cdp.mjs harness + demo seed
-.github/workflows/   ci.yml (gate), deploy.yml (deploy), audit.yml (weekly)
+.github/workflows/   ci.yml (gate), deploy.yml (Vercel), audit.yml (weekly)
 ```
 
-## CI/CD
-
-`main` is protected: the four CI jobs (API, Web, Semgrep, API smoke) must pass.
-Deploy runs on every push to `main` but skips with a message until the
-`VERCEL_TOKEN` secret exists — `gh secret set VERCEL_TOKEN` activates it.
-Dependabot updates weekly (cargo, npm, actions) with a 7-day cooldown.
-
-Status: walking skeleton done (PR #2). The 101-endpoint parity work starts next —
-one `task.md` per feature, one PR per `task.md`.
+Database tables and columns are Indonesian (they follow the original DFD); code and
+specs are English. Money is whole rupiah (`numeric(14,0)` ↔ `i64`), integer arithmetic
+only. "Today" comes from one clock that honours `DEMO_MODE`.
