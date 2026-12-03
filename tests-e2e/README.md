@@ -21,10 +21,11 @@ Prasyarat untuk repo Rust ini (tidak ada `periksa.ps1`, `docker compose`, atau
 
 1. **Database uji** — buat database yang namanya mengandung `e2e`/`test`, lalu
    `psql "$DATABASE_URL" -f api/migrations/0001_baseline.sql` dan
-   `psql "$DATABASE_URL" -f tests-e2e/seed.sql`. Seed hanya membuat akun demo
+   `psql "$DATABASE_URL" -f tests-e2e/seed.sql`. Seed menyiapkan akun demo
    (`pemilik@kos.test`, `pengelola@kos.test`, `penghuni@kos.test`, sandi
-   `password`); kamar, kontrak, dan kebijakan dibuat skrip lewat API
-   (`pastikanKebijakan()` di `_cdp.mjs`).
+   `password`), tiga kebijakan dasar (R-03: 1%/hari, plafon 30%, tenggang 7),
+   enam fasilitas, dan empat aturan kos; kamar, kontrak, tarif, dan sisanya
+   dibuat skrip lewat API (`pastikanKebijakan()` di `_cdp.mjs`).
 2. **API hidup** di `API_URL`; pakai proxy Vite yang same-origin:
    `http://localhost:3000/api` (API Rust tidak punya layer CORS, berbeda dari
    Laravel aslinya — panggilan lintas-origin akan gagal `Failed to fetch`).

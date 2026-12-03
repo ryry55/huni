@@ -36,10 +36,9 @@ SET SESSION AUTHORIZATION DEFAULT;
 ALTER TABLE public.kebijakan_kos DISABLE TRIGGER ALL;
 
 COPY public.kebijakan_kos (id, kamar_id, tipe, nilai, persen, plafon_persen, masa_tenggang, nominal, tanggal, berlaku_dari, dibuat_pada) FROM stdin;
-1	\N	nama_kos	Kos Melati	\N	\N	\N	\N	\N	2026-01-01	2026-11-22 23:39:35+07
 2	\N	satuan_sewa	bulanan	\N	\N	\N	\N	\N	2026-01-01	2026-11-22 23:39:36+07
 3	\N	jatuh_tempo	tanggal_masuk	\N	\N	\N	\N	\N	2026-01-01	2026-11-22 23:39:37+07
-4	\N	denda	persen_harian	1.00	50.00	3	\N	\N	2026-01-01	2026-11-22 23:39:37+07
+4	\N	denda	persen_harian	1.00	30.00	7	\N	\N	2026-01-01	2026-11-22 23:39:37+07
 \.
 
 
@@ -144,6 +143,25 @@ SELECT pg_catalog.setval('public.users_id_seq', 5, true);
 --
 
 
+
+-- Fasilitas & aturan dasar (seeder Laravel; suite E2E mengharapkan 6 fasilitas
+-- dan 4 aturan). Tabel ini tidak ikut dump aslinya, jadi ditulis di sini.
+INSERT INTO public.fasilitas (id, nama, ikon, urutan, created_at, updated_at) VALUES
+  (1, 'WiFi', 'wifi', 1, '2026-01-01 00:00:00', '2026-01-01 00:00:00'),
+  (2, 'AC', 'ac', 2, '2026-01-01 00:00:00', '2026-01-01 00:00:00'),
+  (3, 'Kamar mandi dalam', 'kamar-mandi', 3, '2026-01-01 00:00:00', '2026-01-01 00:00:00'),
+  (4, 'Kasur', 'kasur', 4, '2026-01-01 00:00:00', '2026-01-01 00:00:00'),
+  (5, 'Lemari', 'lemari', 5, '2026-01-01 00:00:00', '2026-01-01 00:00:00'),
+  (6, 'Listrik', 'listrik', 6, '2026-01-01 00:00:00', '2026-01-01 00:00:00');
+
+INSERT INTO public.aturan_kos (id, judul, isi, kategori, sanksi, aktif, urutan, created_at, updated_at) VALUES
+  (1, 'Jam tamu', 'Tamu hanya boleh berkunjung antara pukul 08.00 dan 21.00.', 'umum', 'Tamu di luar jam akan diminta pulang.', true, 1, '2026-01-01 00:00:00', '2026-01-01 00:00:00'),
+  (2, 'Dilarang merokok', 'Merokok hanya di area terbuka yang ditentukan pengelola.', 'umum', 'Denda Rp 50.000 per pelanggaran.', true, 2, '2026-01-01 00:00:00', '2026-01-01 00:00:00'),
+  (3, 'Kebersihan', 'Penghuni menjaga kebersihan kamar dan area bersama.', 'umum', NULL, true, 3, '2026-01-01 00:00:00', '2026-01-01 00:00:00'),
+  (4, 'Pembayaran sewa', 'Sewa dibayar paling lambat pada tanggal jatuh tempo.', 'administrasi', 'Denda keterlambatan sesuai kebijakan kos.', true, 4, '2026-01-01 00:00:00', '2026-01-01 00:00:00');
+
+SELECT setval('public.fasilitas_id_seq', COALESCE((SELECT MAX(id) FROM public.fasilitas), 1));
+SELECT setval('public.aturan_kos_id_seq', COALESCE((SELECT MAX(id) FROM public.aturan_kos), 1));
 
 -- Sequences must follow the seeded ids, or the next INSERT collides.
 SELECT setval('public.users_id_seq', COALESCE((SELECT MAX(id) FROM public.users), 1));

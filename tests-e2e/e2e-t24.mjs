@@ -272,6 +272,15 @@ jalankan(async () => {
     )
     lapor('formulir pengelola terkirim', dibuat === 'ok', String(dibuat))
 
+    // Pembuatan akun melibatkan bcrypt + audit; jeda tetap 900 ms di mesin
+    // lambat bisa belum selesai (POST diukur ~1,3 dtk di lokal). Tunggu
+    // barisnya benar-benar muncul, bukan mengandalkan waktu.
+    await tungguSampai(
+      ws,
+      `document.body.textContent.includes(${JSON.stringify(EMAIL_BARU)})`,
+      10000,
+    )
+
     const sesudahBuat = await panggilApi(ws, '/pengelola')
     const baru = (sesudahBuat.data?.data || []).find((p) => p.email === EMAIL_BARU)
     lapor('akun pengelola tersimpan', Boolean(baru), baru ? `id ${baru.id}` : 'tidak ditemukan')

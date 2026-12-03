@@ -84,6 +84,33 @@ aplikasi/harness, bukan tesnya:
    segno), dan env E2E perlu `HUNI_PERCAYA_PROXY=1` serta `API_URL` lewat proxy
    same-origin (API tidak punya CORS).
 
-Kegagalan yang memang lingkungan, bukan kode: skrip surat (`e2e-t25/t27/t28`)
-tidak bisa lulus sampai SMTP ada (D9), dan `uji-pwa` butuh build produksi
-(service worker) — dijalankan terpisah terhadap `vite preview`.
+Kegagalan yang memang lingkungan, bukan kode: skrip surat (`e2e-t25/t27/t28`
+dan alur aktivasi di `e2e-t9/t24/t26/asap/r3`) tidak bisa lulus sampai SMTP
+ada (D9), `uji-pwa` butuh build produksi (service worker), dan `uji-proxy`
+membaca log lewat `docker compose logs` yang tidak ada di repo ini.
+
+### Temuan lanjutan dari putaran kedua (juga diperbaiki di aplikasi)
+
+5. **`X-Simulasi-Tanggal` belum diimplementasi.** SPA dan suite sudah memakai
+   mode demo, tetapi API menulis `meta.simulasi: false` di semua respons.
+   Modul `simulasi.rs` menambahkan task-local + middleware: hanya aktif bila
+   `DEMO_MODE=1`, mengisi `meta.simulasi`/`tanggal_acuan`, dan mengirim
+   `X-Simulasi-Dipakai: true` serta `X-Tanggal-Sistem`. SPA kini mengirim
+   header itu di setiap permintaan lewat `sesi.panggil`.
+6. **Filter `/tagihan` 500.** `WHERE 1=1` diikuti syarat tanpa `AND`
+   (`syntax error at or near "t"`), sehingga semua daftar berfilter
+   (`kontrak_id`, `periode`) kosong — termasuk isolasi penghuni.
+7. **Seed demo tidak lengkap/keliru.** Dump hanya memuat 5 tabel; `fasilitas`
+   (6) dan `aturan_kos` (4) tidak ada, denda tersimpan 50%/tenggang 3
+   (padahal R-03 30%/7), dan `nama_kos` sudah terisi di tanggal yang sama
+   sehingga tidak bisa ditimpa suite. Seed diperbaiki.
+8. **Foto laporan di daftar kamar tanpa URL.** `kamar.rs` mengirim
+   `laporan_terbuka.foto` sebagai `[]`; kini lampiran sebenarnya diagregasi
+   dan diberi URL bertanda tangan seperti endpoint laporan.
+9. **Balapan pembayaran (uang).** `SUM(jumlah)` dihitung di dalam SELECT yang
+   sama dengan `FOR UPDATE`, sehingga snapshot-nya diambil sebelum lock
+   menunggu — dua pembayaran serentak sama-sama melihat nol dan keduanya
+   diterima. Jumlah kini dibaca di statement terpisah setelah lock didapat.
+10. **A11y:** `.galat-bidang` (galat per medan) belum ber-`role="alert"`.
+11. **Layar Kebijakan** menampilkan kode `tanggal_terbit` tanpa kalimat
+    "Tagihan terbit tanggal N tiap bulan".
