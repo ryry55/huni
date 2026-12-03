@@ -108,24 +108,36 @@ async fn token(email: &str) -> Option<String> {
     json["data"]["token"].as_str().map(|s| s.to_string())
 }
 
-/// Pengguna penghuni baru yang menempel ke penghuni seed (id 1).
+/// Penghuni + pengguna baru, terpisah dari seed supaya tes paralel tidak
+/// saling menghapus kontrak penghuni 1 (perangkat_aturan).
 async fn pengguna_penghuni(db: &PgPool) -> (String, i64) {
-    let email = format!("gateway{}@huni.test", acak());
-    let (id,): (i64,) = sqlx::query_as(
-        "INSERT INTO users (name, email, password, peran, penghuni_id, email_verified_at, \
-                created_at, updated_at) \
-         SELECT 'Uji Gateway', $1, password, 'penghuni', 1, now(), now(), now() \
-         FROM users WHERE email = 'penghuni@kos.test' RETURNING id",
+    let acak = acak();
+    let email = format!("gateway{acak}@huni.test");
+    let (penghuni,): (i64,) = sqlx::query_as(
+        "INSERT INTO penghuni (nama, email, created_at, updated_at) \
+         VALUES ($1, $2, now(), now()) RETURNING id",
     )
+    .bind(format!("Uji Gateway {acak}"))
     .bind(&email)
     .fetch_one(db)
     .await
     .unwrap();
-    (email, id)
+    sqlx::query(
+        "INSERT INTO users (name, email, password, peran, penghuni_id, email_verified_at, \
+                created_at, updated_at) \
+         SELECT 'Uji Gateway', $1, password, 'penghuni', $2, now(), now(), now() \
+         FROM users WHERE email = 'penghuni@kos.test'",
+    )
+    .bind(&email)
+    .bind(penghuni)
+    .execute(db)
+    .await
+    .unwrap();
+    (email, penghuni)
 }
 
 /// Kontrak aktif hari ini untuk penghuni 1 + tarif yang berlaku bulan ini.
-async fn kontrak_aktif(db: &PgPool) -> Option<i64> {
+async fn kontrak_aktif(db: &PgPool, penghuni: i64) -> Option<i64> {
     let kamar: Option<i64> = sqlx::query_scalar(
         "SELECT k.id FROM kamar k \
          WHERE NOT EXISTS (SELECT 1 FROM kontrak c WHERE c.kamar_id = k.id AND c.status IN ('aktif','dipesan')) \
@@ -151,9 +163,10 @@ async fn kontrak_aktif(db: &PgPool) -> Option<i64> {
     .unwrap();
     let kontrak: i64 = sqlx::query_scalar(
         "INSERT INTO kontrak (kamar_id, penghuni_id, tgl_masuk, tarif_awal, status, created_at, updated_at) \
-         VALUES ($1, 1, CURRENT_DATE, 999000, 'aktif', now(), now()) RETURNING id",
+         VALUES ($1, $2, CURRENT_DATE, 999000, 'aktif', now(), now()) RETURNING id",
     )
     .bind(kamar)
+    .bind(penghuni)
     .fetch_one(db)
     .await
     .unwrap();
@@ -261,11 +274,11 @@ async fn alur_gateway_dan_cron() {
         .execute(&db)
         .await;
 
-    let (email, _uid) = pengguna_penghuni(&db).await;
+    let (email, penghuni) = pengguna_penghuni(&db).await;
     let t_penghuni = token(&email).await.unwrap();
     let t_pemilik = token("pemilik@kos.test").await.unwrap();
     let t_pengelola = token("pengelola@kos.test").await.unwrap();
-    let Some(kontrak) = kontrak_aktif(&db).await else {
+    let Some(kontrak) = kontrak_aktif(&db, penghuni).await else {
         eprintln!("skip: tidak ada kamar kosong");
         return;
     };

@@ -103,10 +103,14 @@ async fn post_json(
 }
 
 fn tanggal_uji() -> String {
-    // 2088 + sampai ~274 tahun: tabrakan praktis tidak ada.
-    (chrono::NaiveDate::from_ymd_opt(2088, 1, 1).unwrap()
-        + chrono::Duration::days(i64::from(acak() % 100_000)))
-    .to_string()
+    // 2088 + sampai ~274 tahun. Penghitung urut mencegah dua tes paralel
+    // memilih tanggal yang sama saat `acak()` jatuh di mikrodetik yang sama.
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static URUT: AtomicU32 = AtomicU32::new(0);
+    let urut = i64::from(URUT.fetch_add(1, Ordering::Relaxed));
+    let hari = (i64::from(acak() % 100_000) * 2 + urut) % 100_000;
+    (chrono::NaiveDate::from_ymd_opt(2088, 1, 1).unwrap() + chrono::Duration::days(hari))
+        .to_string()
 }
 
 async fn kontrak(db: &PgPool) -> i64 {

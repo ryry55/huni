@@ -23,6 +23,7 @@ pub mod pengelola;
 pub mod pengguna;
 pub mod penghuni;
 pub mod perangkat;
+pub mod portal;
 pub mod rekening;
 pub mod tagihan;
 pub mod tarif;
@@ -92,6 +93,10 @@ pub fn router(state: AppState) -> Router {
             get(kerusakan::index_penghuni).post(kerusakan::simpan_penghuni),
         )
         .route("/api/penghuni/perangkat", get(perangkat::index_penghuni))
+        .route("/api/penghuni/tagihan", get(portal::tagihan))
+        .route("/api/penghuni/aturan", get(portal::aturan))
+        .route("/api/penghuni/rekening", get(portal::rekening))
+        .route("/api/penghuni/kontrak", get(portal::kontrak))
         .route("/api/lampiran-kerusakan/{id}", get(kerusakan::lampiran))
         .route(
             "/api/tarif",

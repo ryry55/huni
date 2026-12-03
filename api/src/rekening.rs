@@ -39,7 +39,7 @@ const PESAN_HANYA_QRIS: &str = "Gambar hanya berlaku untuk jenis QRIS. Rekening 
 const SQL_BARIS: &str = "SELECT id, jenis, nama, nomor, atas_nama, catatan, gambar_mime, \
                          gambar_ukuran, aktif, urutan FROM rekening WHERE id = $1";
 
-type BarisRekening = (
+pub(crate) type BarisRekening = (
     i64,
     String,
     String,
@@ -64,7 +64,7 @@ fn punya_gambar(r: &BarisRekening) -> bool {
     r.6.is_some() && r.7.is_some()
 }
 
-fn resource(r: &BarisRekening) -> Value {
+pub(crate) fn resource(r: &BarisRekening) -> Value {
     let ada = punya_gambar(r);
     json!({
         "id": r.0,

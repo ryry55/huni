@@ -1,5 +1,7 @@
 # PR #13 — Portal penghuni: tagihan, aturan, rekening, kontrak (T9, O-1, REV-UI-05)
 
+Status: **SUDAH diimplementasi** (`api/src/portal.rs`, tes `api/tests/portal.rs`).
+
 ## Endpoint (4)
 
 | # | Endpoint | Middleware | Catatan |
@@ -44,7 +46,7 @@ Bentuk item = AturanResource (PR #10) — 7 field sama. Tanpa `meta.kategori` (b
 ### 3. rekening
 
 ```json
-{"data": [/* RekeningResource 12 field sama seperti PR #9 — tanpa bytea */]}
+{"data": [/* RekeningResource 13 field sama seperti PR #9 - tanpa bytea */]}
 ```
 
 Tanpa `meta` (beda versi pengurus). Select kolom eksplisit tanpa `gambar`; `gambar_path` relatif `/rekening/{id}/gambar`.
@@ -91,3 +93,11 @@ Tanpa `meta` (beda versi pengurus). Select kolom eksplisit tanpa `gambar`; `gamb
 - Kontrak `data: null` tanpa 404; tagihan akun yatim `data: []`.
 - Aturan/rekening penghuni tidak pernah memuat baris non-aktif.
 - CI hijau.
+
+**Catatan implementasi PR #13**:
+- `api/src/portal.rs` memuat 4 handler baca; tagihan memakai `SQL_TAGIHAN`, `muat_rincian`, `muat_pembayaran`, dan `tagihan_json` yang sudah ada (bukan salinan bentuk). `tagihan_json(..., muat_pembatal=false, muat_pemaaf=false)` dan `muat_pembayaran(..., muat_relasi=false)` mengirim `sudah_dibalik`/`diterima_oleh_nama`/`verifikasi_terakhir`/`dibatalkan_oleh_nama`/`denda_dimaafkan_oleh_nama` sebagai `null`.
+- `muat_pembayaran` sebelumnya tidak memberi alias pada `created_at`, `EXISTS(...)`, dan subquery nama/verifikasi; sqlx `FromRow` mencari nama kolom sehingga jalur yang benar-benar memuat pembayaran bisa 500. Alias eksplisit ditambahkan sekalian.
+- `meta.tanggal_acuan` portal memakai tanggal WIB, dan denda dihitung dengan tanggal yang sama; `tagihan::hari_ini` yang UTC tetap dipakai layar pengurus lama (shortcut tercatat).
+- 401 tanpa token sekarang `{"message":"Unauthenticated."}` (wording Laravel) untuk SEMUA rute ber-auth, menggantikan terjemahan `"Belum terautentikasi."`; ini perbaikan paritas lintas endpoint, bukan khusus portal.
+- `RekeningResource` sebenarnya **13** field (termasuk `jenis_label`), bukan 12 seperti tertulis di contoh awal; task ini dikoreksi agar sama dengan `api/src/rekening.rs`.
+- Aturan/rekening memakai serializer yang sudah ada (`aturan::resource`, `rekening::resource`) sehingga bentuk 7/13 field tidak punya salinan kedua.

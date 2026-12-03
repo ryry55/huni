@@ -74,7 +74,7 @@ impl FromRequestParts<AppState> for Pengguna {
 fn belum_masuk() -> (axum::http::StatusCode, axum::Json<serde_json::Value>) {
     (
         axum::http::StatusCode::UNAUTHORIZED,
-        axum::Json(json!({ "message": "Belum terautentikasi." })),
+        axum::Json(json!({ "message": "Unauthenticated." })),
     )
 }
 

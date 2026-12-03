@@ -105,7 +105,7 @@ pub(crate) fn hari_ini() -> NaiveDate {
     chrono::Utc::now().date_naive()
 }
 
-fn demo_mode() -> bool {
+pub(crate) fn demo_mode() -> bool {
     std::env::var("DEMO_MODE").ok().as_deref() == Some("1")
 }
 
@@ -352,7 +352,7 @@ pub(crate) fn iso(teks: Option<&str>) -> Option<String> {
 
 /// TagihanResource parity. `muat_pembatal`/`muat_pemaaf` = whenLoaded;
 /// kontrak dan rincian selalu dimuat di semua jalur controller.
-async fn tagihan_json(
+pub(crate) async fn tagihan_json(
     db: &sqlx::PgPool,
     r: &BarisTagihan,
     hari_ini: NaiveDate,
@@ -412,7 +412,7 @@ fn h_berjalan(tipe: &str) -> bool {
 }
 
 /// Rincian satu batch: satu query untuk seluruh halaman (bukan per tagihan).
-async fn muat_rincian(
+pub(crate) async fn muat_rincian(
     db: &sqlx::PgPool,
     rows: &[BarisTagihan],
 ) -> Result<Vec<Vec<Value>>, (StatusCode, Json<Value>)> {
@@ -454,24 +454,26 @@ fn label_metode(m: Option<&str>) -> String {
 
 /// Pembayaran + verifikasi + penerima + pembalik untuk daftar tagihan —
 /// `PembayaranResource` parity, satu query per kelompok.
-async fn muat_pembayaran(
+pub(crate) async fn muat_pembayaran(
     db: &sqlx::PgPool,
     rows: &[BarisTagihan],
+    muat_relasi: bool,
 ) -> Result<Vec<Vec<Value>>, (StatusCode, Json<Value>)> {
     if rows.is_empty() {
         return Ok(Vec::new());
     }
     let ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
     let riwayat: Vec<BarisPembayaran> = sqlx::query_as(
-        "SELECT pm.id, pm.tagihan_id, pm.jumlah::text, pm.tanggal_pembayaran::text, \
-                pm.catatan, pm.created_at::text, pm.metode, pm.referensi, \
+        "SELECT pm.id, pm.tagihan_id, pm.jumlah::text AS jumlah, \
+                pm.tanggal_pembayaran::text AS tanggal_pembayaran, \
+                pm.catatan, pm.created_at::text AS dicatat_pada, pm.metode, pm.referensi, \
                 pm.diterima_oleh, pm.pembalik_id, \
-                (SELECT name FROM users WHERE id = pm.diterima_oleh), \
+                (SELECT name FROM users WHERE id = pm.diterima_oleh) AS diterima_oleh_nama, \
                 (SELECT json_build_object('keputusan', v.keputusan, 'catatan', v.catatan, \
                         'diverifikasi_pada', to_char(v.created_at, 'YYYY-MM-DD\"T\"HH24:MI:SS') || '+07:00') \
                  FROM verifikasi_pembayaran v WHERE v.pembayaran_id = pm.id \
-                 ORDER BY v.id DESC LIMIT 1)::text, \
-                EXISTS(SELECT 1 FROM pembayaran b WHERE b.pembalik_id = pm.id) \
+                 ORDER BY v.id DESC LIMIT 1)::text AS verifikasi, \
+                EXISTS(SELECT 1 FROM pembayaran b WHERE b.pembalik_id = pm.id) AS sudah_dibalik \
          FROM pembayaran pm \
          WHERE pm.tagihan_id = ANY($1) \
          ORDER BY pm.tanggal_pembayaran, pm.id",
@@ -493,16 +495,20 @@ async fn muat_pembayaran(
             "dicatat_pada": iso(r.dicatat_pada.as_deref()),
             "pembalik_id": r.pembalik_id,
             "adalah_pembalik": r.pembalik_id.is_some(),
-            "sudah_dibalik": r.sudah_dibalik,
+            "sudah_dibalik": if muat_relasi { json!(r.sudah_dibalik) } else { Value::Null },
             "metode": r.metode,
             "metode_label": label_metode(r.metode.as_deref()),
             "referensi": r.referensi,
             "diterima_oleh": r.diterima_oleh,
-            "diterima_oleh_nama": r.diterima_oleh_nama,
-            "verifikasi_terakhir": r
-                .verifikasi
-                .as_deref()
-                .and_then(|v| serde_json::from_str::<Value>(v).ok()),
+            "diterima_oleh_nama": if muat_relasi { json!(r.diterima_oleh_nama) } else { Value::Null },
+            "verifikasi_terakhir": if muat_relasi {
+                json!(r
+                    .verifikasi
+                    .as_deref()
+                    .and_then(|v| serde_json::from_str::<Value>(v).ok()))
+            } else {
+                Value::Null
+            },
         }));
     }
     Ok(hasil)
@@ -1325,7 +1331,7 @@ pub async fn tampilkan(
         .into_iter()
         .next()
         .unwrap_or_default();
-    let pembayaran = muat_pembayaran(&state.db, std::slice::from_ref(&row))
+    let pembayaran = muat_pembayaran(&state.db, std::slice::from_ref(&row), true)
         .await?
         .into_iter()
         .next()
@@ -1831,7 +1837,7 @@ pub async fn bayar(
 
     // Respons: pembayaran + ringkasan status + tagihan segar.
     let row = ambil_terlihat(&state, &pengguna, id).await?;
-    let pembayaran = muat_pembayaran(&state.db, std::slice::from_ref(&row))
+    let pembayaran = muat_pembayaran(&state.db, std::slice::from_ref(&row), true)
         .await?
         .into_iter()
         .next()
@@ -2062,7 +2068,7 @@ pub async fn maaf_denda(
         .into_iter()
         .next()
         .unwrap_or_default();
-    let pembayaran = muat_pembayaran(&state.db, std::slice::from_ref(&row))
+    let pembayaran = muat_pembayaran(&state.db, std::slice::from_ref(&row), true)
         .await?
         .into_iter()
         .next()

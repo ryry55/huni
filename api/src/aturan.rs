@@ -34,7 +34,7 @@ fn tidak_ditemukan() -> (StatusCode, Json<Value>) {
 }
 
 #[derive(sqlx::FromRow)]
-struct BarisAturan {
+pub(crate) struct BarisAturan {
     id: i64,
     judul: String,
     isi: String,
@@ -44,7 +44,7 @@ struct BarisAturan {
     urutan: i64,
 }
 
-fn resource(a: &BarisAturan) -> Value {
+pub(crate) fn resource(a: &BarisAturan) -> Value {
     json!({
         "id": a.id,
         "judul": a.judul,
