@@ -4,7 +4,7 @@
 // membuat kontrak - dan bahwa mengubah tarif menambah baris riwayat alih-alih
 // menimpa.
 //
-// Pakai: node docs/uji/e2e-t2.mjs
+// Pakai: node tests-e2e/e2e-t2.mjs
 // Prasyarat: docker compose up sudah jalan (web :3000, api :8081), Chrome
 // dengan --remote-debugging-port=9222.
 //
@@ -36,6 +36,7 @@ import {
   evaluasi,
   tungguSampai,
   pastikanKebijakan,
+  simpanTangkapan,
 } from './_cdp.mjs'
 
 const langkah = []
@@ -554,10 +555,9 @@ async function jalan() {
     await kirim(ws, 'Page.navigate', { url })
     await new Promise((r) => setTimeout(r, 1100))
     const tangkapan = await kirim(ws, 'Page.captureScreenshot', { format: 'png' })
-    const { writeFileSync } = await import('node:fs')
-    writeFileSync(`docs/uji/${nama}.png`, Buffer.from(tangkapan.data, 'base64'))
+    simpanTangkapan(nama, tangkapan.data)
   }
-  lapor('tiga tangkapan layar tersimpan di docs/uji', true)
+  lapor('tiga tangkapan layar tersimpan di tests-e2e/tangkapan', true)
 
   await kirim(ws, 'Page.close').catch(() => {})
   ws.close()

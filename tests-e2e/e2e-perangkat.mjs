@@ -21,7 +21,7 @@
 //      "kos yang ia tinggali"; akun yang kontraknya sudah berakhir bukan lagi
 //      penghuni kos ini, dan sandi WiFi yang masih berlaku bukan untuknya.
 //
-// Pakai: node docs/uji/e2e-perangkat.mjs
+// Pakai: node tests-e2e/e2e-perangkat.mjs
 // Prasyarat: docker compose up sudah jalan, Chrome --remote-debugging-port=9222,
 // dan database sudah di-seed (migrate:fresh --seed).
 //

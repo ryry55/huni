@@ -16,7 +16,7 @@
 // memeriksa. Skrip ini membuktikan kunci itu benar-benar bekerja: yang kalah
 // harus menerima 422, bukan ikut tersimpan.
 //
-// Pakai: node docs/uji/uji-balapan-t5.mjs
+// Pakai: node tests-e2e/uji-balapan-t5.mjs
 // Prasyarat: docker compose up, database sudah di-seed (migrate:fresh --seed).
 
 const API = process.env.API_URL || 'http://localhost:8081/api'

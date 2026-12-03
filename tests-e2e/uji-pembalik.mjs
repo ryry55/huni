@@ -17,7 +17,7 @@
 //   5. Tagihan yang sudah menerima uang kembali bisa dibatalkan - inilah
 //      gunanya: pembatalan tadinya buntu karena uangnya menempel.
 //
-// Pakai: node docs/uji/uji-pembalik.mjs
+// Pakai: node tests-e2e/uji-pembalik.mjs
 // Prasyarat: docker compose up, Chrome --remote-debugging-port=9222,
 // database sudah di-seed (migrate:fresh --seed).
 //

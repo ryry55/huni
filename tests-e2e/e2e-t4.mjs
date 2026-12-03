@@ -4,7 +4,7 @@
 // aktif sekaligus, menekannya dua kali tidak membuat tagihan kedua, dan
 // ringkasan hasil memisahkan terbit / dilewati / gagal.
 //
-// Pakai: node docs/uji/e2e-t4.mjs
+// Pakai: node tests-e2e/e2e-t4.mjs
 // Prasyarat: docker compose up, Chrome --remote-debugging-port=9222,
 // database sudah di-seed (migrate:fresh --seed).
 //
@@ -20,6 +20,7 @@ import {
   evaluasi,
   tungguSampai,
   pastikanKebijakan,
+  simpanTangkapan,
 } from './_cdp.mjs'
 
 const PERIODE = '2026-11-01'
@@ -234,8 +235,7 @@ async function jalan() {
   // "tidak ada tagihan baru" - benar, tetapi tidak menunjukkan bahwa fiturnya
   // bekerja.
   const tangkapan = await kirim(ws, 'Page.captureScreenshot', { format: 'png' })
-  const { writeFileSync } = await import('node:fs')
-  writeFileSync('docs/uji/T4-terbit-massal.png', Buffer.from(tangkapan.data, 'base64'))
+  simpanTangkapan('T4-terbit-massal', tangkapan.data)
   lapor('tangkapan layar hasil sukses tersimpan', true)
 
   // --- Tagihan yang terbit muncul di daftar -------------------------------

@@ -4,7 +4,7 @@
 // dengan benar, dan angka di dashboard **identik** dengan endpoint denda untuk
 // tagihan yang sama. Kesamaan itu kriteria penerimaan tiket, bukan tambahan.
 //
-// Pakai: node docs/uji/e2e-t7.mjs
+// Pakai: node tests-e2e/e2e-t7.mjs
 // Prasyarat: docker compose up sudah jalan, Chrome --remote-debugging-port=9222,
 // APP_DEMO_MODE=true, dan database sudah di-seed (migrate:fresh --seed).
 //
@@ -22,6 +22,7 @@ import {
   evaluasi,
   tungguSampai,
   pastikanKebijakan,
+  simpanTangkapan,
 } from './_cdp.mjs'
 
 const ACUAN = '2026-11-21'
@@ -356,9 +357,8 @@ async function jalan() {
 
   // --- Tangkapan layar -----------------------------------------------------
   const tangkapan = await kirim(ws, 'Page.captureScreenshot', { format: 'png' })
-  const { writeFileSync } = await import('node:fs')
-  writeFileSync('docs/uji/T7-tunggakan.png', Buffer.from(tangkapan.data, 'base64'))
-  lapor('tangkapan layar tersimpan di docs/uji', true)
+  simpanTangkapan('T7-tunggakan', tangkapan.data)
+  lapor('tangkapan layar tersimpan di tests-e2e/tangkapan', true)
 
   await kirim(ws, 'Page.close').catch(() => {})
   ws.close()

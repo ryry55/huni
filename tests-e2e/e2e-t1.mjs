@@ -2,7 +2,7 @@
 // Menjalankan Chrome lewat DevTools Protocol tanpa dependensi tambahan:
 // Node 22 punya WebSocket bawaan, jadi tidak perlu puppeteer.
 //
-// Pakai: node docs/uji/e2e-t1.mjs
+// Pakai: node tests-e2e/e2e-t1.mjs
 // Prasyarat: docker compose up sudah jalan (web :3000, api :8081).
 
 import {

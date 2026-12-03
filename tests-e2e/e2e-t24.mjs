@@ -11,7 +11,7 @@
 // bahwa tombolnya tidak ada, uji ini akan lulus pada aplikasi yang sama sekali
 // tidak memeriksa wewenang di server.
 //
-// Pakai: node docs/uji/e2e-t24.mjs
+// Pakai: node tests-e2e/e2e-t24.mjs
 // Prasyarat: docker compose up sudah jalan, Chrome --remote-debugging-port=9222,
 // APP_DEMO_MODE=true, dan database sudah di-seed (migrate:fresh --seed).
 //

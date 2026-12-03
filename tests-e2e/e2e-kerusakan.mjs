@@ -21,7 +21,7 @@
 //      bisa dilihat pelapornya tidak menyelesaikan masalah yang dikeluhkan
 //      pemilik: "separah apa kerusakannya".
 //
-// Pakai: node docs/uji/e2e-kerusakan.mjs
+// Pakai: node tests-e2e/e2e-kerusakan.mjs
 // Prasyarat: docker compose up sudah jalan, Chrome --remote-debugging-port=9222,
 // dan database sudah di-seed (migrate:fresh --seed).
 //

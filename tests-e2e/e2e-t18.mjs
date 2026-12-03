@@ -6,7 +6,7 @@
 // adalah alasan tiket ini ada; kalau pemisahan itu bocor, biaya muncul tanpa
 // ada yang menyetujuinya.
 //
-// Pakai: node docs/uji/e2e-t18.mjs
+// Pakai: node tests-e2e/e2e-t18.mjs
 // Prasyarat: docker compose up sudah jalan, Chrome --remote-debugging-port=9222,
 // APP_DEMO_MODE=true, dan database sudah di-seed (migrate:fresh --seed).
 //
@@ -368,7 +368,7 @@ jalankan(async () => {
     await kirim(ws, 'Page.navigate', { url: `${APP}/pemilik/fasilitas` })
     await tungguSampai(ws, `document.querySelector('h1')?.textContent.includes('Fasilitas')`)
     await tangkapLayar(ws, 'T18-fasilitas')
-    lapor('tangkapan layar tersimpan di docs/uji', true)
+    lapor('tangkapan layar tersimpan di tests-e2e/tangkapan', true)
   } finally {
     await uji.selesai()
   }

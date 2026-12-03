@@ -4,7 +4,7 @@
 // tampil jumlahnya cocok dengan pokok, dan angka prorata benar untuk kasus
 // yang disebut tiket.
 //
-// Pakai: node docs/uji/e2e-t3.mjs
+// Pakai: node tests-e2e/e2e-t3.mjs
 // Prasyarat: docker compose up sudah jalan, Chrome --remote-debugging-port=9222,
 // dan database sudah di-seed (migrate:fresh --seed).
 //
@@ -20,6 +20,7 @@ import {
   evaluasi,
   tungguSampai,
   pastikanKebijakan,
+  simpanTangkapan,
 } from './_cdp.mjs'
 
 const langkah = []
@@ -316,8 +317,7 @@ async function jalan() {
   await kirim(ws, 'Page.navigate', { url: `${APP}/pemilik/tagihan` })
   await tidur(1200)
   let tangkapan = await kirim(ws, 'Page.captureScreenshot', { format: 'png' })
-  const { writeFileSync } = await import('node:fs')
-  writeFileSync('docs/uji/T3-tagihan.png', Buffer.from(tangkapan.data, 'base64'))
+  simpanTangkapan('T3-tagihan', tangkapan.data)
 
   // Screenshot panel rincian terbuka.
   await evaluasi(ws, `
@@ -331,8 +331,8 @@ async function jalan() {
     })()
   `)
   tangkapan = await kirim(ws, 'Page.captureScreenshot', { format: 'png' })
-  writeFileSync('docs/uji/T3-rincian.png', Buffer.from(tangkapan.data, 'base64'))
-  lapor('dua tangkapan layar tersimpan di docs/uji', true)
+  simpanTangkapan('T3-rincian', tangkapan.data)
+  lapor('dua tangkapan layar tersimpan di tests-e2e/tangkapan', true)
 
   await kirim(ws, 'Page.close').catch(() => {})
   ws.close()

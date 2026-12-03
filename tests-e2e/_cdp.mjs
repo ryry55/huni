@@ -23,10 +23,14 @@
 //   uji.lapor('sesuatu benar', teksMemuat(teks, '15.000'))
 //   await uji.selesai()
 
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
 const CDP_BASE = process.env.CDP_BASE || 'http://127.0.0.1:9222'
 const APP = process.env.APP_URL || 'http://localhost:3000'
 const API = process.env.API_URL || 'http://localhost:8081/api'
 const MAILPIT = process.env.MAILPIT_URL || 'http://localhost:8025'
+const TANGKAPAN = fileURLToPath(new URL('./tangkapan/', import.meta.url))
 
 export { CDP_BASE, APP, API, MAILPIT }
 
@@ -44,10 +48,6 @@ export function teksMemuat(teks, potongan) {
 }
 
 /** Untuk pola yang memang perlu regex. Regex-nya hidup di berkas ini saja. */
-export function teksCocok(teks, pola) {
-  if (typeof teks !== 'string') return false
-  return pola.test(teks.replace(/\s+/g, ' '))
-}
 
 /** Rupiah dengan titik ribuan, mis. 1.500.000 - untuk pesan kegagalan. */
 export function rupiah(n) {
@@ -280,10 +280,16 @@ export async function pastikanKebijakan(ws) {
   return { ok: true, alasan: `diisi: ${kurang.join(', ')}` }
 }
 
-/** Tangkapan layar ke docs/uji/<nama>.png. */export async function tangkapLayar(ws, nama) {
-  const { writeFileSync } = await import('node:fs')
+/** Tangkapan layar ke tests-e2e/tangkapan/<nama>.png. */
+export async function tangkapLayar(ws, nama) {
   const potret = await kirim(ws, 'Page.captureScreenshot', { format: 'png' })
-  writeFileSync(`docs/uji/${nama}.png`, Buffer.from(potret.data, 'base64'))
+  simpanTangkapan(nama, potret.data)
+}
+
+/** Simpan potret base64; folder dibuat rekursif supaya tidak ENOENT. */
+export function simpanTangkapan(nama, base64) {
+  mkdirSync(TANGKAPAN, { recursive: true })
+  writeFileSync(`${TANGKAPAN}${nama}.png`, Buffer.from(base64, 'base64'))
 }
 
 // --- Kotak surat Mailpit ----------------------------------------------------
@@ -323,21 +329,6 @@ async function teksPesan(id) {
   const isi = await res.json()
 
   return String(isi.Text || '')
-}
-
-/**
- * Kosongkan seluruh kotak surat.
- *
- * Berguna saat menyiapkan ulang demo. Skrip uji sendiri tidak bergantung pada
- * ini: `tautanAkunTerakhir()` menyaring menurut waktu kirim, jadi surat lama
- * dari percobaan sebelumnya tidak pernah terpilih.
- */
-export async function bersihkanSurat() {
-  const res = await fetch(`${MAILPIT}/api/v1/messages`, { method: 'DELETE' })
-
-  if (!res.ok) {
-    throw new Error(`Mailpit tidak bisa dikosongkan (${res.status})`)
-  }
 }
 
 /**
@@ -606,27 +597,4 @@ export function jalankan(main) {
     await bersihkanTab()
     process.exitCode = 1
   })
-}
-
-// --- Varian tingkat modul ---------------------------------------------------
-//
-// Skrip lama memanggil `lapor()` langsung dari `jalan()`. Dua ekspor di bawah
-// membuat skrip itu bisa memakai berkas ini tanpa menulis ulang isinya, supaya
-// penggantian harness tidak bercampur dengan perubahan pada langkah ujinya.
-
-const langkahModul = []
-
-export function lapor(nama, lulus, detail = '') {
-  langkahModul.push({ nama, lulus: Boolean(lulus), detail })
-  console.log(`${lulus ? 'LULUS' : 'GAGAL'}  ${nama}${detail ? ' - ' + detail : ''}`)
-}
-
-/** Menutup tab, mencetak ringkasan, menyetel kode keluar. */
-export async function selesaiModul(ws) {
-  await kirim(ws, 'Page.close').catch(() => {})
-  ws.close()
-  const gagal = langkahModul.filter((l) => !l.lulus)
-  console.log(`\n${langkahModul.length - gagal.length}/${langkahModul.length} langkah lulus`)
-  if (gagal.length) process.exitCode = 1
-  return gagal
 }

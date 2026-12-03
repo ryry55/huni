@@ -16,7 +16,7 @@
 // Prasyarat sama dengan skrip lain: docker compose up, Chrome dengan
 // --remote-debugging-port=9222, dan `npm ci` di web/ (axe-core ada di sana).
 //
-//   node docs/uji/uji-aksesibilitas.mjs
+//   node tests-e2e/uji-aksesibilitas.mjs
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'

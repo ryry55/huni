@@ -11,7 +11,7 @@
 // lewat dua koneksi jaringan terpisah, lalu memeriksa bahwa tepat satu yang
 // berhasil dan jumlah baris di basis data tetap satu.
 //
-// Pakai: node docs/uji/uji-balapan-t4.mjs
+// Pakai: node tests-e2e/uji-balapan-t4.mjs
 // Prasyarat: docker compose up, database sudah di-seed (migrate:fresh --seed).
 
 const API = process.env.API_URL || 'http://localhost:8081/api'

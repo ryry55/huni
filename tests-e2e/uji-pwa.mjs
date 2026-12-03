@@ -15,7 +15,7 @@
 // Prasyarat: build produksi (service worker tidak didaftarkan saat `npm run
 // dev`), aplikasi disajikan di APP, dan Chrome dengan CDP.
 //
-// Pakai: node docs/uji/uji-pwa.mjs
+// Pakai: node tests-e2e/uji-pwa.mjs
 
 import {
   APP,

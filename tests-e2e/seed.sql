@@ -6,6 +6,16 @@
 -- Dumped from database version 16.16
 -- Dumped by pg_dump version 16.16
 
+-- Gerbang keamanan (temuan audit #5): berkas ini menanam akun bersandi publik
+-- dan mematikan trigger audit, jadi HANYA boleh untuk database uji.
+DO $$
+BEGIN
+  IF current_database() !~ '(test|demo|e2e)' THEN
+    RAISE EXCEPTION 'seed.sql hanya untuk database uji; database ini: %', current_database();
+  END IF;
+END
+$$;
+
 SET statement_timeout = 0;
 SET lock_timeout = 0;
 SET idle_in_transaction_session_timeout = 0;

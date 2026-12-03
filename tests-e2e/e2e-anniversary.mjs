@@ -19,7 +19,7 @@
 //      terbit 20 dengan jatuh tempo 10 membuat tagihan lahir sudah terlambat;
 //      peringatan itu harus terbaca, bukan hanya tersimpan di server.
 //
-// Pakai: node docs/uji/e2e-anniversary.mjs
+// Pakai: node tests-e2e/e2e-anniversary.mjs
 // Prasyarat: docker compose up sudah jalan, Chrome --remote-debugging-port=9222,
 // dan database sudah di-seed (migrate:fresh --seed).
 //

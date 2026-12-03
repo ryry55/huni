@@ -4,7 +4,7 @@
 // Rp 15.000 -> Rp 450.000 hanya dengan menggeser X-Simulasi-Tanggal - tanpa
 // menunggu 37 hari. Inilah demo yang akan ditunjukkan di sidang.
 //
-// Pakai: node docs/uji/e2e-t6.mjs
+// Pakai: node tests-e2e/e2e-t6.mjs
 // Prasyarat: docker compose up sudah jalan, Chrome --remote-debugging-port=9222,
 // APP_DEMO_MODE=true, dan database sudah di-seed (migrate:fresh --seed).
 //
@@ -20,6 +20,7 @@ import {
   evaluasi,
   tungguSampai,
   pastikanKebijakan,
+  simpanTangkapan,
 } from './_cdp.mjs'
 
 const langkah = []
@@ -311,8 +312,7 @@ async function jalan() {
 
   // --- Tangkapan layar ----------------------------------------------------
   let tangkapan = await kirim(ws, 'Page.captureScreenshot', { format: 'png' })
-  const { writeFileSync } = await import('node:fs')
-  writeFileSync('docs/uji/T6-denda.png', Buffer.from(tangkapan.data, 'base64'))
+  simpanTangkapan('T6-denda', tangkapan.data)
 
   // Screenshot tanpa simulasi untuk pembanding: denda kembali ke nilai hari ini.
   await evaluasi(ws, `
@@ -368,8 +368,8 @@ async function jalan() {
     panelIkut.galat || `diharap "${teksDendaHariIni}" di: ${panelIkut.teks}`)
 
   tangkapan = await kirim(ws, 'Page.captureScreenshot', { format: 'png' })
-  writeFileSync('docs/uji/T6-tanpa-simulasi.png', Buffer.from(tangkapan.data, 'base64'))
-  lapor('dua tangkapan layar tersimpan di docs/uji', true)
+  simpanTangkapan('T6-tanpa-simulasi', tangkapan.data)
+  lapor('dua tangkapan layar tersimpan di tests-e2e/tangkapan', true)
 
   await kirim(ws, 'Page.close').catch(() => {})
   ws.close()

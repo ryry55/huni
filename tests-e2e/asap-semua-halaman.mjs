@@ -5,7 +5,7 @@
 // skrip ini membuktikan tidak ada halaman yang diam-diam rusak - kelas
 // kesalahan yang tidak tertangkap tes karena tes tidak pernah membukanya.
 //
-// Pakai: node docs/uji/asap-semua-halaman.mjs
+// Pakai: node tests-e2e/asap-semua-halaman.mjs
 // Prasyarat: docker compose up, Chrome --remote-debugging-port=9222,
 // database sudah di-seed (migrate:fresh --seed).
 //

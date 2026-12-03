@@ -34,7 +34,7 @@
 //      pemilik yang bisa menerbitkan tautan aktivasi untuk akun hidup sama saja
 //      dengan pemilik yang bisa mengambil alih akun itu.
 //
-// Pakai: node docs/uji/e2e-t27.mjs
+// Pakai: node tests-e2e/e2e-t27.mjs
 // Prasyarat: docker compose up sudah jalan (termasuk mailpit), Chrome
 // --remote-debugging-port=9222, dan database sudah di-seed
 // (migrate:fresh --seed).

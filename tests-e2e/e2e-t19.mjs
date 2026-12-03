@@ -5,7 +5,7 @@
 // ke peramban penghuni. Menyaring di layar bukan hal yang sama - datanya tetap
 // terkirim dan tetap bisa dibaca lewat jaringan.
 //
-// Pakai: node docs/uji/e2e-t19.mjs
+// Pakai: node tests-e2e/e2e-t19.mjs
 // Prasyarat: docker compose up sudah jalan, Chrome --remote-debugging-port=9222,
 // APP_DEMO_MODE=true, dan database sudah di-seed (migrate:fresh --seed).
 //
@@ -288,7 +288,7 @@ jalankan(async () => {
     await kirim(ws, 'Page.navigate', { url: `${APP}/pemilik/aturan` })
     await tungguSampai(ws, `document.querySelector('h1')?.textContent.includes('Aturan')`)
     await tangkapLayar(ws, 'T19-aturan')
-    lapor('tangkapan layar tersimpan di docs/uji', true)
+    lapor('tangkapan layar tersimpan di tests-e2e/tangkapan', true)
   } finally {
     await uji.selesai()
   }

@@ -15,7 +15,7 @@
 //   4. **Rekening tujuan pembayaran (UI-05).** Pemilik mengelola rekening,
 //      penghuni melihat yang aktif saja, dan pengelola tidak bisa menulisnya.
 //
-// Pakai: node docs/uji/e2e-r3.mjs
+// Pakai: node tests-e2e/e2e-r3.mjs
 // Prasyarat: docker compose up, Chrome --remote-debugging-port=9222,
 // database sudah di-seed (migrate:fresh --seed).
 //
