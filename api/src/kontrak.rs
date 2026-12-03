@@ -7,7 +7,7 @@
 
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use serde_json::{Value, json};
 
@@ -420,4 +420,147 @@ fn format_rp(n: i64) -> String {
         out.insert(0, c);
     }
     format!("Rp {out}")
+}
+
+/// GET /api/cron/kontrak — `kontrak:mulai` 00:05 WIB: kontrak `dipesan`
+/// yang tanggal masuknya tiba berubah menjadi `aktif` (idempoten).
+pub async fn cron_mulai(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> (StatusCode, Json<Value>) {
+    let rahasia = std::env::var("CRON_SECRET").unwrap_or_default();
+    if rahasia.is_empty() {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "message": "Endpoint cron belum dikonfigurasi. Setel CRON_SECRET." })),
+        );
+    }
+    let dikirim = crate::gateway::bearer(&headers);
+    if dikirim.is_empty() || !crate::gateway::sama_waktu(rahasia.as_bytes(), dikirim.as_bytes()) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "message": "Tidak berwenang." })),
+        );
+    }
+
+    let mut koneksi = match state.db.acquire().await {
+        Ok(k) => k,
+        Err(e) => {
+            tracing::error!("cron.kontrak.koneksi: {e}");
+            return galat_server_value();
+        }
+    };
+    let dapat: bool = match sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
+        .bind(7_331_000_003_i64)
+        .fetch_one(&mut *koneksi)
+        .await
+    {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::error!("cron.kontrak.kunci: {e}");
+            return galat_server_value();
+        }
+    };
+    if !dapat {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({
+                "data": { "dijalankan": false, "keluaran": "Pemulaan kontrak lain sedang berjalan." }
+            })),
+        );
+    }
+
+    let tanggal = crate::gateway::hari_ini_wib();
+    let hasil = mulai_kontrak(&state, tanggal).await;
+    let _ = sqlx::query("SELECT pg_advisory_unlock($1)")
+        .bind(7_331_000_003_i64)
+        .execute(&mut *koneksi)
+        .await;
+    drop(koneksi);
+
+    match hasil {
+        Ok(keluaran) => (
+            StatusCode::OK,
+            Json(json!({ "data": { "dijalankan": true, "keluaran": keluaran } })),
+        ),
+        Err(sebab) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({
+                "message": "Kontrak gagal dijalankan.",
+                "errors": { "kontrak": [sebab] }
+            })),
+        ),
+    }
+}
+
+async fn mulai_kontrak(state: &AppState, tanggal: chrono::NaiveDate) -> Result<String, String> {
+    let baris: Vec<(i64, i64, Option<String>)> = sqlx::query_as(
+        "SELECT k.id, k.kamar_id, ka.nomor FROM kontrak k \
+         LEFT JOIN kamar ka ON ka.id = k.kamar_id \
+         WHERE k.status = 'dipesan' AND k.tgl_masuk <= $1 ORDER BY k.id",
+    )
+    .bind(tanggal)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    if baris.is_empty() {
+        return Ok(format!(
+            "Tidak ada kontrak yang perlu dimulai pada {tanggal}."
+        ));
+    }
+
+    let total = baris.len();
+    let mut tx = state.db.begin().await.map_err(|e| e.to_string())?;
+    let mut jumlah = 0;
+    let mut catatan = String::new();
+
+    for (id, kamar_id, nomor) in &baris {
+        let sudah_ada: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM kontrak WHERE kamar_id = $1 AND status = 'aktif' AND id <> $2)",
+        )
+        .bind(kamar_id)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+        if sudah_ada {
+            catatan.push_str(&format!(
+                "\n  dilewati: kontrak #{id} (kamar {} sudah punya kontrak aktif)",
+                nomor.as_deref().unwrap_or("-")
+            ));
+            continue;
+        }
+
+        sqlx::query("UPDATE kontrak SET status = 'aktif', updated_at = now() WHERE id = $1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| e.to_string())?;
+
+        let diperbaiki: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM laporan_kerusakan WHERE kamar_id = $1 AND selesai_pada IS NULL)",
+        )
+        .bind(kamar_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+        sqlx::query("UPDATE kamar SET status_huni = $1, updated_at = now() WHERE id = $2")
+            .bind(if diperbaiki { "perbaikan" } else { "terisi" })
+            .bind(kamar_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| e.to_string())?;
+        jumlah += 1;
+    }
+
+    tx.commit().await.map_err(|e| e.to_string())?;
+    Ok(format!("Kontrak dimulai: {jumlah} dari {total}.{catatan}"))
+}
+
+fn galat_server_value() -> (StatusCode, Json<Value>) {
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(json!({ "message": "Kesalahan server." })),
+    )
 }

@@ -74,7 +74,7 @@ fn wib_now() -> NaiveDateTime {
         .naive_local()
 }
 
-fn hari_ini_wib() -> NaiveDate {
+pub(crate) fn hari_ini_wib() -> NaiveDate {
     wib_now().date()
 }
 

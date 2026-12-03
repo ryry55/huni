@@ -52,3 +52,9 @@ Delegasi berdiri (pola task sebelumnya). Rekomendasi:
 - POST kontrak: kamar punya tarif → tarif_awal dari riwayat; mismatch → 422; kamar perbaikan/terisi → 422; tgl masa depan → `dipesan`.
 - Akhiri: kamar kosong; perbaikan tetap perbaikan; dobel → 422.
 - Smoke + cargo green di CI (base: fitur/tarif-kebijakan).
+
+**Catatan susulan**: `GET /api/cron/kontrak` ditambahkan (advisory lock 7331000003)
+untuk menjalankan `kontrak:mulai` 00:05 WIB — kontrak `dipesan` yang tanggal
+masuknya tiba menjadi `aktif`, kamar menjadi `terisi` (kecuali sedang
+`perbaikan`). Idempoten, keluaran "Kontrak dimulai: N dari M.". Lihat
+`api/tests/kontrak_cron.rs`.

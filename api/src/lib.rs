@@ -194,6 +194,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/tagihan/{id}/pembayaran", post(tagihan::bayar))
         .route("/api/tagihan/{id}/bayar-daring", post(gateway::mulai))
         .route("/api/webhook/midtrans", post(gateway::webhook))
+        .route("/api/cron/kontrak", get(kontrak::cron_mulai))
         .route("/api/cron/tagihan", get(gateway::cron_tagihan))
         .route("/api/cron/backup", get(backup::cron_backup))
         .route("/api/tagihan/{id}/batal", post(tagihan::batal))
