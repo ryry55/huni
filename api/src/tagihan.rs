@@ -17,10 +17,10 @@ use crate::billing::{
     self, DendaTerpilih, hitung_denda_menurut, hitung_sewa, nama_bulan, plafon_denda, pola,
     selisih_hari, tanggal_jatuh_tempo_menurut,
 };
-use crate::fasilitas::{catat_entitas, galat_bidang, galat_server};
+use crate::fasilitas::{catat_entitas, catat_entitas_aktor, galat_bidang, galat_server};
 use crate::kebijakan::{
     DENDA_NOMINAL_TETAP, DENDA_PERSEN_BULANAN, DENDA_PERSEN_HARIAN, DENDA_TANPA_DENDA, TIPE_DENDA,
-    TIPE_JATUH_TEMPO, TIPE_POLA_TAGIHAN, TIPE_SATUAN_SEWA,
+    TIPE_JATUH_TEMPO, TIPE_POLA_TAGIHAN, TIPE_SATUAN_SEWA, TIPE_TANGGAL_TERBIT,
 };
 use crate::pengguna::{Pengguna, peran, wewenang};
 
@@ -60,7 +60,7 @@ pub(crate) struct BarisTagihan {
     pub(crate) jatuh_tempo: String,
     pub(crate) status: String,
     terbit_pada: Option<String>,
-    total_final: Option<String>,
+    pub(crate) total_final: Option<String>,
     denda_dimaafkan: i64,
     alasan_maaf_denda: Option<String>,
     denda_dimaafkan_pada: Option<String>,
@@ -76,8 +76,8 @@ pub(crate) struct BarisTagihan {
     pub(crate) kamar_nomor: Option<String>,
     penghuni_id: Option<i64>,
     pub(crate) penghuni_nama: Option<String>,
-    penghuni_no_hp: Option<String>,
-    total_dibayar: i64,
+    pub(crate) penghuni_no_hp: Option<String>,
+    pub(crate) total_dibayar: i64,
     dibatalkan_oleh_nama: Option<String>,
     denda_dimaafkan_oleh_nama: Option<String>,
 }
@@ -664,7 +664,7 @@ fn nama_baris_sewa(
 /// itu: kegagalan satu kamar tidak membatalkan kontrak lain).
 async fn terbitkan_satu(
     state: &AppState,
-    pengguna: &Pengguna,
+    aktor: Option<&Pengguna>,
     kontrak_id: i64,
     periode: NaiveDate,
     pola_nilai: Option<&str>,
@@ -879,9 +879,9 @@ async fn terbitkan_satu(
         .map_err(|_| Tolakan::Kebijakan("Kesalahan server.".into()))?;
     }
 
-    catat_entitas(
+    catat_entitas_aktor(
         &mut tx,
-        pengguna,
+        aktor.map(|p| (p.user.id, p.user.name.as_str())),
         "tagihan.terbit",
         "tagihan",
         tagihan_id,
@@ -1049,7 +1049,8 @@ pub async fn simpan(
         return Err(galat_bidang("Kontrak tidak ditemukan.", "kontrak_id"));
     }
 
-    let tagihan_id = match terbitkan_satu(&state, &pengguna, kontrak_id, periode, None).await {
+    let tagihan_id = match terbitkan_satu(&state, Some(&pengguna), kontrak_id, periode, None).await
+    {
         Ok((id, _, _)) => id,
         Err(Tolakan::Kebijakan(pesan)) => {
             return Err(galat_bidang(&pesan, "periode"));
@@ -1078,24 +1079,25 @@ pub async fn simpan(
     Ok((StatusCode::CREATED, Json(json!({ "data": data }))).into_response())
 }
 
-/// POST /api/tagihan/terbitkan — massal semua kontrak aktif (R-02).
-pub async fn terbitkan(
-    State(state): State<AppState>,
-    pengguna: Pengguna,
-    Json(bodi): Json<Value>,
-) -> Result<impl IntoResponse, (StatusCode, Json<Value>)> {
-    wewenang(&state, &pengguna, "terbitkan_tagihan").await?;
+/// Hasil penerbitan massal - dipakai endpoint manual dan cron harian.
+pub(crate) struct HasilMassal {
+    pub(crate) periode: String,
+    pub(crate) terbit: i64,
+    pub(crate) dilewati: i64,
+    pub(crate) dilewati_duplikat: i64,
+    pub(crate) gagal: i64,
+    pub(crate) rincian: Vec<Value>,
+}
 
-    let periode_s = bodi["periode"]
-        .as_str()
-        .map(|s| s.trim().to_string())
-        .unwrap_or_default();
-    if periode_s.is_empty() {
-        return Err(galat_bidang("Periode wajib diisi.", "periode"));
-    }
-    let periode = NaiveDate::parse_from_str(&periode_s, "%Y-%m-%d")
-        .map_err(|_| galat_bidang("Format periode harus YYYY-MM-DD.", "periode"))?;
-
+/// `PenerbitanMassal::jalankan`. `hari_ini` diisi hanya oleh jalur terjadwal
+/// (K-14): siklus/tanggal terbit yang belum tiba dilewati, sedangkan jalur
+/// manual boleh menerbitkan lebih awal.
+pub(crate) async fn terbitkan_massal(
+    state: &AppState,
+    aktor: Option<&Pengguna>,
+    periode: NaiveDate,
+    hari_ini: Option<NaiveDate>,
+) -> Result<HasilMassal, (StatusCode, Json<Value>)> {
     let ada_kontrak: Option<i64> =
         sqlx::query_scalar("SELECT id FROM kontrak WHERE status = 'aktif' LIMIT 1")
             .fetch_optional(&state.db)
@@ -1112,7 +1114,7 @@ pub async fn terbitkan(
     }
 
     // Gerbang kebijakan sekali untuk default kos, sebelum satu pun kontrak
-    // diproses — batch tanpa kebijakan bukan 30 kegagalan, tapi satu.
+    // diproses - batch tanpa kebijakan bukan 30 kegagalan, tapi satu.
     let pola_baris = kebijakan_berlaku(&state.db, TIPE_POLA_TAGIHAN, periode, None)
         .await?
         .map(|b| b.2)
@@ -1134,6 +1136,11 @@ pub async fn terbitkan(
             })),
         ));
     }
+
+    let tanggal_terbit = kebijakan_berlaku(&state.db, TIPE_TANGGAL_TERBIT, periode, None)
+        .await?
+        .and_then(|b| b.7)
+        .map(i64::from);
 
     let kontrak: Vec<BarisKontrakAktif> = sqlx::query_as(
         "SELECT k.id, k.tgl_masuk::text AS tgl_masuk, k.tgl_keluar::text AS tgl_keluar, \
@@ -1162,7 +1169,7 @@ pub async fn terbitkan(
         let tgl_keluar_s = k.tgl_keluar;
         let awal = pola::awal_siklus(pola_tagihan, tgl_masuk, periode);
 
-        // Siklus pertama belum tiba → dilewati (bukan gagal).
+        // Siklus pertama belum tiba -> dilewati (bukan gagal).
         if awal < pola::siklus_pertama(pola_tagihan, tgl_masuk) {
             dilewati += 1;
             rincian.push(json!({
@@ -1174,6 +1181,24 @@ pub async fn terbitkan(
                 ),
             }));
             continue;
+        }
+
+        // Jalur terjadwal: jangan menagih siklus yang tanggal terbitnya belum
+        // tiba (K-14). Jalur manual sengaja melewati penjagaan ini.
+        if let Some(hari) = hari_ini {
+            let terbit_pada = pola::tanggal_terbit(awal, tanggal_terbit);
+            if terbit_pada > hari {
+                dilewati += 1;
+                rincian.push(json!({
+                    "kontrak_id": id, "penghuni_id": penghuni_id,
+                    "penghuni": penghuni_nama, "kamar": kamar_nomor,
+                    "status": "dilewati", "sebab": "belum_waktunya",
+                    "alasan": format!(
+                        "Belum waktunya: tagihan siklus {awal} dijadwalkan terbit {terbit_pada}."
+                    ),
+                }));
+                continue;
+            }
         }
 
         // Duplikat per bulan (balapan ditangkap index parsial di dalam terbitkan_satu).
@@ -1200,7 +1225,7 @@ pub async fn terbitkan(
         }
         let _ = tgl_keluar_s; // guard selesai sudah di dalam terbitkan_satu
 
-        match terbitkan_satu(&state, &pengguna, id, periode, Some(&pola_baris)).await {
+        match terbitkan_satu(state, aktor, id, periode, Some(&pola_baris)).await {
             Ok((tagihan_id, pokok, jatuh_tempo)) => {
                 terbit += 1;
                 rincian.push(json!({
@@ -1231,9 +1256,39 @@ pub async fn terbitkan(
         }
     }
 
+    Ok(HasilMassal {
+        periode: pola::awal_bulan(periode).to_string(),
+        terbit,
+        dilewati,
+        dilewati_duplikat,
+        gagal,
+        rincian,
+    })
+}
+
+/// POST /api/tagihan/terbitkan - massal semua kontrak aktif (R-02).
+pub async fn terbitkan(
+    State(state): State<AppState>,
+    pengguna: Pengguna,
+    Json(bodi): Json<Value>,
+) -> Result<impl IntoResponse, (StatusCode, Json<Value>)> {
+    wewenang(&state, &pengguna, "terbitkan_tagihan").await?;
+
+    let periode_s = bodi["periode"]
+        .as_str()
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
+    if periode_s.is_empty() {
+        return Err(galat_bidang("Periode wajib diisi.", "periode"));
+    }
+    let periode = NaiveDate::parse_from_str(&periode_s, "%Y-%m-%d")
+        .map_err(|_| galat_bidang("Format periode harus YYYY-MM-DD.", "periode"))?;
+
+    let hasil = terbitkan_massal(&state, Some(&pengguna), periode, None).await?;
+
     let status = match true {
-        _ if terbit > 0 => StatusCode::CREATED,
-        _ if dilewati_duplikat > 0 => StatusCode::CONFLICT,
+        _ if hasil.terbit > 0 => StatusCode::CREATED,
+        _ if hasil.dilewati_duplikat > 0 => StatusCode::CONFLICT,
         _ => StatusCode::OK,
     };
     let label_periode = format!(
@@ -1245,10 +1300,10 @@ pub async fn terbitkan(
         status,
         Json(json!({
             "data": {
-                "periode": pola::awal_bulan(periode).to_string(),
-                "terbit": terbit, "dilewati": dilewati,
-                "dilewati_duplikat": dilewati_duplikat, "gagal": gagal,
-                "rincian": rincian, "label_periode": label_periode,
+                "periode": hasil.periode,
+                "terbit": hasil.terbit, "dilewati": hasil.dilewati,
+                "dilewati_duplikat": hasil.dilewati_duplikat, "gagal": hasil.gagal,
+                "rincian": hasil.rincian, "label_periode": label_periode,
             },
             "meta": {
                 "tanggal_acuan": hari_ini().to_string(), "simulasi": false, "demo_mode": demo_mode()
@@ -1330,7 +1385,7 @@ pub async fn denda(
     ))
 }
 
-async fn ambil_terlihat(
+pub(crate) async fn ambil_terlihat(
     state: &AppState,
     pengguna: &Pengguna,
     id: i64,
@@ -1351,6 +1406,265 @@ async fn ambil_terlihat(
         StatusCode::NOT_FOUND,
         Json(json!({ "message": "Tagihan tidak ditemukan." })),
     ))
+}
+
+/// Hasil `PencatatPembayaran::catat` — dipakai endpoint manual dan webhook
+/// gateway, supaya aturan uang (kunci baris, sisa, total beku, status) hanya
+/// punya satu salinan.
+pub(crate) struct PembayaranDicatat {
+    pub(crate) pembayaran_id: i64,
+    pub(crate) status_sebelum: String,
+    pub(crate) status_sesudah: String,
+    pub(crate) total: i64,
+    pub(crate) dibayar: i64,
+    pub(crate) sisa: i64,
+}
+
+pub(crate) enum TolakanPembayaran {
+    TidakDitemukan,
+    Dibatalkan,
+    Lunas(i64),
+    MelebihiSisa { jumlah: i64, sisa: i64 },
+    Audit((StatusCode, Json<Value>)),
+    Gagal(sqlx::Error),
+}
+
+/// Baris `transaksi_gateway` yang harus commit bersama pembayarannya; tanpa
+/// ini notifikasi yang crash di antaranya bisa tercatat dua kali.
+pub(crate) struct PenutupTransaksi<'a> {
+    pub(crate) id: i64,
+    pub(crate) transaction_id: Option<&'a str>,
+    pub(crate) transaction_status: &'a str,
+    pub(crate) fraud_status: Option<&'a str>,
+    pub(crate) dibayar_pada: &'a str,
+}
+
+pub(crate) struct CatatPembayaran<'a> {
+    pub(crate) tagihan_id: i64,
+    pub(crate) jumlah: i64,
+    pub(crate) metode: &'a str,
+    pub(crate) sumber: &'a str,
+    pub(crate) referensi: Option<&'a str>,
+    pub(crate) catatan: Option<&'a str>,
+    pub(crate) diterima_oleh: Option<i64>,
+    pub(crate) pencatat: Option<i64>,
+    pub(crate) tanggal: &'a str,
+    pub(crate) aktor: Option<(i64, &'a str)>,
+    pub(crate) total_beku: Option<i64>,
+    pub(crate) terima_pada_batal: bool,
+    pub(crate) transaksi: Option<PenutupTransaksi<'a>>,
+}
+
+async fn simpan_pembayaran(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    p: &CatatPembayaran<'_>,
+    penerima: Option<i64>,
+    catatan: Option<&str>,
+) -> Result<i64, sqlx::Error> {
+    let (id,): (i64,) = sqlx::query_as(
+        "INSERT INTO pembayaran (tagihan_id, jumlah, metode, sumber, referensi, \
+                dicatat_oleh, diterima_oleh, tanggal_pembayaran, catatan, created_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date, $9, now()) RETURNING id",
+    )
+    .bind(p.tagihan_id)
+    .bind(p.jumlah)
+    .bind(p.metode)
+    .bind(p.sumber)
+    .bind(p.referensi)
+    .bind(p.pencatat)
+    .bind(penerima)
+    .bind(p.tanggal)
+    .bind(catatan)
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(id)
+}
+
+async fn tutup_transaksi(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    t: &PenutupTransaksi<'_>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE transaksi_gateway SET status = 'dibayar', transaction_id = $1, \
+                transaction_status = $2, fraud_status = $3, dibayar_pada = $4::timestamp, \
+                updated_at = now() WHERE id = $5",
+    )
+    .bind(t.transaction_id)
+    .bind(t.transaction_status)
+    .bind(t.fraud_status)
+    .bind(t.dibayar_pada)
+    .bind(t.id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+pub(crate) async fn catat_pembayaran(
+    state: &AppState,
+    p: CatatPembayaran<'_>,
+) -> Result<PembayaranDicatat, TolakanPembayaran> {
+    let mut tx = state.db.begin().await.map_err(TolakanPembayaran::Gagal)?;
+    // Baca ulang dengan kunci: dua pembayaran bersamaan sama-sama membaca
+    // sisa lama tanpa ini. FOR UPDATE OF t hanya baris tagihan, bukan join.
+    let terkunci: Option<(String, i64, Option<String>, i64)> = sqlx::query_as(
+        "SELECT t.status, t.pokok::bigint, t.total_final::text, \
+                COALESCE((SELECT SUM(jumlah) FROM pembayaran pm WHERE pm.tagihan_id = t.id), 0)::bigint \
+         FROM tagihan t WHERE t.id = $1 FOR UPDATE OF t",
+    )
+    .bind(p.tagihan_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(TolakanPembayaran::Gagal)?;
+    let Some((status_sebelum, pokok, total_final, dibayar)) = terkunci else {
+        return Err(TolakanPembayaran::TidakDitemukan);
+    };
+
+    let penerima = p.diterima_oleh.or({
+        if p.metode == "tunai" {
+            p.pencatat
+        } else {
+            None
+        }
+    });
+
+    // K-19: uang yang terlanjur masuk untuk tagihan batal tetap dicatat, dan
+    // status tagihan tidak disentuh — batal tetap batal.
+    if status_sebelum == STATUS_DIBATALKAN {
+        if !p.terima_pada_batal {
+            return Err(TolakanPembayaran::Dibatalkan);
+        }
+        let catatan = format!(
+            "{} - perlu tindakan: tagihan sudah dibatalkan.",
+            p.catatan.unwrap_or("")
+        );
+        let pembayaran_id = simpan_pembayaran(&mut tx, &p, penerima, Some(catatan.trim()))
+            .await
+            .map_err(TolakanPembayaran::Gagal)?;
+        catat_entitas_aktor(
+            &mut tx,
+            p.aktor,
+            "tagihan.bayar",
+            "tagihan",
+            p.tagihan_id,
+            Some(json!({ "status": status_sebelum, "dibayar": dibayar })),
+            &json!({
+                "status": status_sebelum, "dibayar": dibayar + p.jumlah,
+                "pembayaran_id": pembayaran_id, "jumlah": p.jumlah,
+                "metode": p.metode, "diterima_oleh": penerima,
+                "tanggal_pembayaran": p.tanggal, "perlu_tindakan": true,
+            }),
+        )
+        .await
+        .map_err(TolakanPembayaran::Audit)?;
+        if let Some(t) = &p.transaksi {
+            tutup_transaksi(&mut tx, t)
+                .await
+                .map_err(TolakanPembayaran::Gagal)?;
+        }
+        tx.commit().await.map_err(TolakanPembayaran::Gagal)?;
+        return Ok(PembayaranDicatat {
+            pembayaran_id,
+            status_sebelum: status_sebelum.clone(),
+            status_sesudah: status_sebelum,
+            total: 0,
+            dibayar: dibayar + p.jumlah,
+            sisa: 0,
+        });
+    }
+
+    // Total dibebankan: total beku (K-20) atau total_final tagihan, selain itu
+    // pokok + denda hari ini (denda pada tanggal sistem, bukan tanggal bayar).
+    let total = match p.total_beku {
+        Some(t) => t,
+        None => match total_final.as_deref().and_then(|t| t.parse::<i64>().ok()) {
+            Some(t) => t,
+            None => {
+                let sql = format!("{SQL_TAGIHAN} WHERE t.id = $1");
+                let row: BarisTagihan = sqlx::query_as(&sql)
+                    .bind(p.tagihan_id)
+                    .fetch_one(&state.db)
+                    .await
+                    .map_err(TolakanPembayaran::Gagal)?;
+                pokok
+                    + hitung_denda_tagihan(&state.db, &row, hari_ini())
+                        .await
+                        .denda
+            }
+        },
+    };
+    let sisa = total - dibayar;
+    if sisa <= 0 {
+        return Err(TolakanPembayaran::Lunas(dibayar));
+    }
+    if p.jumlah > sisa {
+        return Err(TolakanPembayaran::MelebihiSisa {
+            jumlah: p.jumlah,
+            sisa,
+        });
+    }
+
+    let pembayaran_id = simpan_pembayaran(&mut tx, &p, penerima, p.catatan)
+        .await
+        .map_err(TolakanPembayaran::Gagal)?;
+
+    let dibayar_baru = dibayar + p.jumlah;
+    let sisa_baru = total - dibayar_baru;
+    let status_sesudah = if sisa_baru <= 0 {
+        STATUS_LUNAS
+    } else {
+        STATUS_SEBAGIAN
+    };
+    // Dibekukan tepat sekali saat lunas: tanpa ini "total" turun menjadi pokok
+    // saja sementara "dibayar" tetap pokok + denda.
+    if status_sesudah == STATUS_LUNAS {
+        sqlx::query(
+            "UPDATE tagihan SET status = $1, total_final = $2, updated_at = now() WHERE id = $3",
+        )
+        .bind(status_sesudah)
+        .bind(total)
+        .bind(p.tagihan_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(TolakanPembayaran::Gagal)?;
+    } else {
+        sqlx::query("UPDATE tagihan SET status = $1, updated_at = now() WHERE id = $2")
+            .bind(status_sesudah)
+            .bind(p.tagihan_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(TolakanPembayaran::Gagal)?;
+    }
+
+    catat_entitas_aktor(
+        &mut tx,
+        p.aktor,
+        "tagihan.bayar",
+        "tagihan",
+        p.tagihan_id,
+        Some(json!({ "status": status_sebelum, "dibayar": dibayar, "sisa": sisa })),
+        &json!({
+            "status": status_sesudah, "dibayar": dibayar_baru, "sisa": sisa_baru,
+            "pembayaran_id": pembayaran_id, "jumlah": p.jumlah,
+            "metode": p.metode, "diterima_oleh": penerima, "tanggal_pembayaran": p.tanggal,
+        }),
+    )
+    .await
+    .map_err(TolakanPembayaran::Audit)?;
+    if let Some(t) = &p.transaksi {
+        tutup_transaksi(&mut tx, t)
+            .await
+            .map_err(TolakanPembayaran::Gagal)?;
+    }
+    tx.commit().await.map_err(TolakanPembayaran::Gagal)?;
+
+    Ok(PembayaranDicatat {
+        pembayaran_id,
+        status_sebelum,
+        status_sesudah: status_sesudah.to_string(),
+        total,
+        dibayar: dibayar_baru,
+        sisa: sisa_baru,
+    })
 }
 
 /// POST /api/tagihan/{id}/pembayaran — catat uang (wewenang catat_pembayaran).
@@ -1461,123 +1775,59 @@ pub async fn bayar(
         ));
     }
 
-    let mut tx = state.db.begin().await.map_err(galat_server)?;
-    // Baca ulang dengan kunci: dua pembayaran bersamaan sama-sama membaca
-    // sisa lama tanpa ini. FOR UPDATE OF t hanya baris tagihan, bukan join.
-    let terkunci: Option<(String, i64, Option<String>, i64)> = sqlx::query_as(
-        "SELECT t.status, t.pokok::bigint, t.total_final::text, \
-                COALESCE((SELECT SUM(jumlah) FROM pembayaran pm WHERE pm.tagihan_id = t.id), 0)::bigint \
-         FROM tagihan t WHERE t.id = $1 FOR UPDATE OF t",
+    let hasil = catat_pembayaran(
+        &state,
+        CatatPembayaran {
+            tagihan_id: id,
+            jumlah,
+            metode: &metode,
+            sumber: "dicatat_pemilik",
+            referensi: referensi.as_deref(),
+            catatan: catatan.as_deref(),
+            diterima_oleh: penerima,
+            pencatat: Some(pengguna.user.id),
+            tanggal: &tanggal_s,
+            aktor: Some((pengguna.user.id, pengguna.user.name.as_str())),
+            total_beku: None,
+            terima_pada_batal: false,
+            transaksi: None,
+        },
     )
-    .bind(id)
-    .fetch_optional(&mut *tx)
     .await
-    .map_err(galat_server)?;
-    let Some((status_sebelum, pokok, total_final, dibayar)) = terkunci else {
-        return Err((
+    .map_err(|tolak| match tolak {
+        TolakanPembayaran::TidakDitemukan => (
             StatusCode::NOT_FOUND,
             Json(json!({ "message": "Tagihan tidak ditemukan." })),
-        ));
-    };
-
-    if status_sebelum == STATUS_DIBATALKAN {
-        return Err(galat_bidang(
+        ),
+        TolakanPembayaran::Dibatalkan => galat_bidang(
             "Tagihan ini dibatalkan. Pembayaran tidak dapat dicatat untuk tagihan yang dibatalkan.",
             "jumlah",
-        ));
-    }
-
-    // Total dibebankan: total beku bila lunas, selain itu pokok + denda hari ini
-    // (denda dihitung pada tanggal sistem, bukan tanggal pembayaran).
-    let total = match total_final.as_deref().and_then(|t| t.parse::<i64>().ok()) {
-        Some(t) => t,
-        None => {
-            let row = ambil_terlihat(&state, &pengguna, id).await?;
-            let h = hitung_denda_tagihan(&state.db, &row, hari_ini()).await;
-            pokok + h.denda
-        }
-    };
-    let sisa = total - dibayar;
-    if sisa <= 0 {
-        return Err(galat_bidang(
+        ),
+        TolakanPembayaran::Lunas(dibayar) => galat_bidang(
             &format!(
                 "Tagihan ini sudah lunas (dibayar {}). Tidak ada sisa yang bisa dibayar.",
                 format_rp(dibayar)
             ),
             "jumlah",
-        ));
-    }
-    if jumlah > sisa {
-        return Err(galat_bidang(
+        ),
+        TolakanPembayaran::MelebihiSisa { jumlah, sisa } => galat_bidang(
             &format!(
                 "Pembayaran {} melebihi sisa tagihan {}. Kelebihan bayar tidak disimpan sebagai saldo.",
                 format_rp(jumlah),
                 format_rp(sisa)
             ),
             "jumlah",
-        ));
-    }
+        ),
+        TolakanPembayaran::Audit(e) => e,
+        TolakanPembayaran::Gagal(e) => galat_server(e),
+    })?;
 
-    let (pembayaran_id,): (i64,) = sqlx::query_as(
-        "INSERT INTO pembayaran (tagihan_id, jumlah, metode, sumber, referensi, \
-                dicatat_oleh, diterima_oleh, tanggal_pembayaran, catatan, created_at) \
-         VALUES ($1, $2, $3, 'dicatat_pemilik', $4, $5, $6, $7::date, $8, now()) RETURNING id",
-    )
-    .bind(id)
-    .bind(jumlah)
-    .bind(&metode)
-    .bind(&referensi)
-    .bind(pengguna.user.id)
-    .bind(penerima)
-    .bind(&tanggal_s)
-    .bind(&catatan)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(galat_server)?;
-
-    let dibayar_baru = dibayar + jumlah;
-    let sisa_baru = total - dibayar_baru;
-    let status_sesudah = if sisa_baru <= 0 {
-        STATUS_LUNAS
-    } else {
-        STATUS_SEBAGIAN
-    };
-    // Dibekukan tepat sekali saat lunas: tanpa ini "total" turun menjadi pokok
-    // saja sementara "dibayar" tetap pokok + denda.
-    if status_sesudah == STATUS_LUNAS {
-        sqlx::query(
-            "UPDATE tagihan SET status = $1, total_final = $2, updated_at = now() WHERE id = $3",
-        )
-        .bind(status_sesudah)
-        .bind(total)
-        .bind(id)
-        .execute(&mut *tx)
-        .await
-        .map_err(galat_server)?;
-    } else {
-        sqlx::query("UPDATE tagihan SET status = $1, updated_at = now() WHERE id = $2")
-            .bind(status_sesudah)
-            .bind(id)
-            .execute(&mut *tx)
-            .await
-            .map_err(galat_server)?;
-    }
-
-    catat_entitas(
-        &mut tx,
-        &pengguna,
-        "tagihan.bayar",
-        "tagihan",
-        id,
-        Some(json!({ "status": status_sebelum, "dibayar": dibayar, "sisa": sisa })),
-        &json!({
-            "status": status_sesudah, "dibayar": dibayar_baru, "sisa": sisa_baru,
-            "pembayaran_id": pembayaran_id, "jumlah": jumlah,
-            "metode": metode, "diterima_oleh": penerima, "tanggal_pembayaran": tanggal_s,
-        }),
-    )
-    .await?;
-    tx.commit().await.map_err(galat_server)?;
+    let pembayaran_id = hasil.pembayaran_id;
+    let status_sebelum = hasil.status_sebelum;
+    let status_sesudah = hasil.status_sesudah;
+    let total = hasil.total;
+    let dibayar_baru = hasil.dibayar;
+    let sisa_baru = hasil.sisa;
 
     // Respons: pembayaran + ringkasan status + tagihan segar.
     let row = ambil_terlihat(&state, &pengguna, id).await?;

@@ -1,8 +1,8 @@
 # Task: Pembayaran — PR #12, #14, #15
 
-Satu fitur = satu task.md. Status: **PR #14 dan #15 sudah diimplementasi** (`api/src/pembayaran.rs`, `api/src/tunggakan.rs`; tes `api/tests/pembayaran.rs`, `api/tests/tunggakan_ekspor.rs`); **PR #12 menunggu implementasi**.
+Satu fitur = satu task.md. Status: **PR #12, #14, dan #15 sudah diimplementasi** (`api/src/gateway.rs`, `api/src/pembayaran.rs`, `api/src/tunggakan.rs`; tes `api/tests/gateway.rs`, `api/tests/pembayaran.rs`, `api/tests/tunggakan_ekspor.rs`).
 
-## PR #12 (bayar daring Midtrans + cron) — MENUNGGU implementasi
+## PR #12 (bayar daring Midtrans + cron) — SUDAH diimplementasi
 
 
 ### Endpoint (3)
@@ -123,6 +123,17 @@ Index: UNIQUE (order_id); **UNIQUE partial `(tagihan_id) WHERE status = 'menungg
 - CI hijau.
 
 <!-- shortcut: huni tidak punya throttle per-rute (Laravel 120/menit) — diputuskan saat implement; naikkan ke rate limiter tower bila deploy publik. -->
+
+**Catatan implementasi PR #12**:
+- `api/src/gateway.rs`: 3 endpoint + verifikasi tanda tangan SHA512 dengan perbandingan waktu-tetap; 401 selalu `{"message":"Tidak sah."}`.
+- `tagihan::catat_pembayaran` diekstrak dari handler `POST /tagihan/{id}/pembayaran` supaya webhook memakai jalur uang yang sama (kunci baris, total beku K-20, `terima_pada_batal` K-19, audit dengan aktor NULL). Penutupan baris `transaksi_gateway` ikut commit di transaksi yang sama.
+- `tagihan::terbitkan_massal` diekstrak dari handler massal; cron mengisi `hari_ini` sehingga siklus/tanggal terbit yang belum tiba dilewati (`sebab: belum_waktunya`), sedangkan penerbitan manual tetap boleh lebih awal.
+- HTTP client: `reqwest` (rustls, tanpa default-tls). Env: `MIDTRANS_SERVER_KEY`, `MIDTRANS_IS_PRODUCTION`, `MIDTRANS_KEDALUWARSA_MENIT` (60), `CRON_SECRET`; `MIDTRANS_SNAP_URL` hanya untuk tes/lokal (mock Snap), bukan konfigurasi produksi.
+- Kunci cron memakai `pg_try_advisory_lock(7331000001)`, bukan `cache_locks`: koneksi yang drop otomatis melepas kunci, jadi tidak ada kunci basi 600 detik setelah proses mati.
+- Cron dengan kebijakan kosong / belum ada kontrak aktif menjawab 200 `dijalankan: true` dengan pesan gerbang di `keluaran` (Laravel akan menulis baris `gagal` per kontrak); jalur normal mengeluarkan teks `Periode … / terbit / dilewati / gagal` yang sama dengan perintah Artisan.
+- `customer_details.email` tidak dikirim: `SQL_TAGIHAN` tidak memuat email penghuni dan Midtrans menjadikannya opsional; nama penyewa tetap dikirim.
+- Tanggal denda di jalur daring memakai WIB (`hari_ini_wib`), bukan `tagihan::hari_ini` yang masih UTC.
+- Tes memakai server Snap tiruan lewat `MIDTRANS_SNAP_URL`; tidak ada panggilan Midtrans sungguhan. `pembayaran` dan `tarif_sewa` append-only, jadi baris uji tidak dibersihkan (kontrak uji ditutup `selesai`).
 
 ## PR #14 (daftar, verifikasi, pembalik, rekap) — SUDAH diimplementasi
 
