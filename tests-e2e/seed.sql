@@ -63,6 +63,8 @@ COPY public.pengelola_kewenangan (id, user_id, wewenang) FROM stdin;
 2	3	kelola_kamar
 3	3	kelola_penghuni
 4	3	terbitkan_tagihan
+5	3	ubah_tarif
+6	3	ubah_kebijakan
 \.
 
 
@@ -94,7 +96,7 @@ SELECT pg_catalog.setval('public.kebijakan_kos_id_seq', 4, true);
 -- Name: pengelola_kewenangan_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.pengelola_kewenangan_id_seq', 4, true);
+SELECT pg_catalog.setval('public.pengelola_kewenangan_id_seq', 6, true);
 
 
 --

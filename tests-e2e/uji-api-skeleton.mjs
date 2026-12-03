@@ -246,6 +246,92 @@ let tokenKamar
   )
 }
 
+// 10. Money path (PR #5) — tarif dual-path, kebijakan meta, komponen, usulan.
+{
+  // Token pemilik dari blok 6 sudah dimatikan logout — login ulang.
+  const masukLagi = await minta('POST', '/api/login', {
+    body: { email: 'pemilik@kos.test', password: 'password' },
+  })
+  const tokenBaru = masukLagi.isi?.data?.token
+  const masukPengelola = await minta('POST', '/api/login', {
+    body: { email: 'pengelola@kos.test', password: 'password' },
+  })
+  const tokenPengelola = masukPengelola.isi?.data?.token
+  const acak = Math.floor(Math.random() * 900000)
+  const kamarBaru = 'SMTAR' + acak
+  const buatKamar = await minta('POST', '/api/kamar', { token: tokenBaru, body: { nomor: kamarBaru } })
+  const kid = buatKamar.isi?.data?.id
+  const dari = `2034-01-${String(1 + (acak % 27)).padStart(2, '0')}`
+
+  // Pemilik menetapkan tarif: 201 + meta.diajukan=false.
+  const tetap = await minta('POST', '/api/tarif', {
+    token: tokenBaru,
+    body: { kamar_id: kid, nilai: 750000, berlaku_dari: dari },
+  })
+  periksa('tarif pemilik 201', tetap.status === 201, `status=${tetap.status} isi=${JSON.stringify(tetap.isi)}`)
+  periksa('tarif pemilik diajukan false', tetap.isi?.meta?.diajukan === false)
+
+  // Duplikat tanggal: 422 pesan Laravel.
+  const dup = await minta('POST', '/api/tarif', {
+    token: tokenBaru,
+    body: { kamar_id: kid, nilai: 800000, berlaku_dari: dari },
+  })
+  periksa('tarif duplikat 422', dup.status === 422, `status=${dup.status}`)
+  periksa('tarif duplikat pesan', dup.isi?.message === 'Kamar ini sudah punya tarif yang berlaku dari tanggal tersebut.')
+
+  // Pengelola mengusulkan: 202, tarif belum berubah (riwayat tetap 1).
+  const usul = await minta('POST', '/api/tarif', {
+    token: tokenPengelola,
+    body: { kamar_id: kid, nilai: 900000, berlaku_dari: '2035-02-01' },
+  })
+  periksa('tarif pengelola 202', usul.status === 202, `status=${usul.status} isi=${JSON.stringify(usul.isi)}`)
+  periksa('tarif pengelola diajukan true', usul.isi?.meta?.diajukan === true)
+  const usulanId = usul.isi?.data?.id
+
+  const riwayat1 = await minta('GET', `/api/tarif?kamar_id=${kid}`, { token: tokenBaru })
+  periksa('tarif riwayat masih 1', riwayat1.isi?.data?.length === 1, JSON.stringify(riwayat1.isi?.data?.length))
+
+  // Pemilik menyetujui → baris tertulis (2) + status disetujui.
+  const setujui = await minta('POST', `/api/usulan/${usulanId}/setujui`, { token: tokenBaru })
+  periksa('usulan setujui 200', setujui.status === 200, `status=${setujui.status} isi=${JSON.stringify(setujui.isi)}`)
+  periksa('usulan setujui status', setujui.isi?.data?.status === 'disetujui')
+  const riwayat2 = await minta('GET', `/api/tarif?kamar_id=${kid}`, { token: tokenBaru })
+  periksa('tarif riwayat jadi 2', riwayat2.isi?.data?.length === 2)
+
+  // Setujui ulang: 409.
+  const ulang = await minta('POST', `/api/usulan/${usulanId}/setujui`, { token: tokenBaru })
+  periksa('usulan setujui ulang 409', ulang.status === 409, `status=${ulang.status}`)
+
+  // Kebijakan: meta lengkap + boleh_menetapkan.
+  const kebijakan = await minta('GET', '/api/kebijakan', { token: tokenBaru })
+  periksa('kebijakan 200', kebijakan.status === 200, `status=${kebijakan.status}`)
+  const metaKunci = ['berlaku_pada', 'berlaku', 'kurang', 'lengkap', 'tipe', 'pilihan', 'kolom', 'label_tipe', 'tipe_global', 'tipe_teks', 'maks_teks', 'boleh_menetapkan']
+  const kurangMeta = metaKunci.filter((k) => !(k in (kebijakan.isi?.meta || {})))
+  periksa('kebijakan meta kunci lengkap', kurangMeta.length === 0, `kurang: ${kurangMeta.join(',')}`)
+
+  // Pratinjau denda: angka dari Kalkulator (kebijakan seed: 1%/hari, tenggang 3, plafon 50%).
+  const prat = await minta('GET', '/api/kebijakan/pratinjau-denda?pokok=1000000&hari_terlambat=10', { token: tokenBaru })
+  periksa('pratinjau 200', prat.status === 200, `status=${prat.status} isi=${JSON.stringify(prat.isi)}`)
+  periksa('pratinjau hari_denda 7', prat.isi?.data?.hari_denda === 7, JSON.stringify(prat.isi?.data))
+
+  // Komponen: pemilik 201; pengelola 202; daftar hanya yang ditetapkan.
+  const komponen = await minta('POST', '/api/komponen-biaya', {
+    token: tokenBaru,
+    body: { nama: `Keamanan ${acak}`, nilai: 25000, berlaku_dari: '2036-01-01' },
+  })
+  periksa('komponen pemilik 201', komponen.status === 201, `status=${komponen.status} isi=${JSON.stringify(komponen.isi)}`)
+  const komponenUsul = await minta('POST', '/api/komponen-biaya', {
+    token: tokenPengelola,
+    body: { nama: `Internet ${acak}`, nilai: 50000, berlaku_dari: '2036-01-01' },
+  })
+  periksa('komponen pengelola 202', komponenUsul.status === 202, `status=${komponenUsul.status}`)
+
+  // Antrean usulan: pengelola hanya melihat miliknya.
+  const antrean = await minta('GET', '/api/usulan', { token: tokenPengelola })
+  periksa('usulan antrean 200', antrean.status === 200, `status=${antrean.status}`)
+  periksa('usulan antrean milik sendiri', (antrean.isi?.data || []).every((u) => u?.diajukan_oleh?.nama === 'Sari Pengelola'))
+}
+
 if (gagal > 0) {
   console.error(`\n${gagal} pemeriksaan gagal.`)
   process.exit(1)

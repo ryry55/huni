@@ -5,13 +5,17 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
 pub mod auth;
+pub mod billing;
 pub mod error;
 pub mod fasilitas;
 pub mod health;
 pub mod identitas;
 pub mod kamar;
+pub mod kebijakan;
 pub mod kerusakan;
 pub mod pengguna;
+pub mod tarif;
+pub mod usulan;
 
 /// The eight capabilities — closed list, CHECK-enforced in the database.
 pub const WEWENANG_SEMUA: [&str; 8] = [
@@ -76,6 +80,25 @@ pub fn router(state: AppState) -> Router {
             get(kerusakan::index_penghuni).post(kerusakan::simpan_penghuni),
         )
         .route("/api/lampiran-kerusakan/{id}", get(kerusakan::lampiran))
+        .route(
+            "/api/tarif",
+            get(tarif::tarif_index).post(tarif::tarif_simpan),
+        )
+        .route(
+            "/api/komponen-biaya",
+            get(tarif::komponen_index).post(tarif::komponen_simpan),
+        )
+        .route(
+            "/api/kebijakan",
+            get(tarif::kebijakan_index).post(tarif::kebijakan_simpan),
+        )
+        .route(
+            "/api/kebijakan/pratinjau-denda",
+            get(tarif::pratinjau_denda),
+        )
+        .route("/api/usulan", get(usulan::index))
+        .route("/api/usulan/{usulan}/setujui", post(usulan::setujui))
+        .route("/api/usulan/{usulan}/tolak", post(usulan::tolak))
         .with_state(state)
 }
 
