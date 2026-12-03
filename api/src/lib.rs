@@ -8,6 +8,7 @@ pub mod akun;
 pub mod aturan;
 pub mod audit;
 pub mod auth;
+pub mod backup;
 pub mod billing;
 pub mod error;
 pub mod fasilitas;
@@ -194,6 +195,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/tagihan/{id}/bayar-daring", post(gateway::mulai))
         .route("/api/webhook/midtrans", post(gateway::webhook))
         .route("/api/cron/tagihan", get(gateway::cron_tagihan))
+        .route("/api/cron/backup", get(backup::cron_backup))
         .route("/api/tagihan/{id}/batal", post(tagihan::batal))
         .route("/api/tagihan/{id}/maaf-denda", post(tagihan::maaf_denda))
         .route("/api/tagihan/{id}/denda", get(tagihan::denda))

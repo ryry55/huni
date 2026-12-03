@@ -80,7 +80,7 @@ fn hari_ini_wib() -> NaiveDate {
 
 /// `hash_equals`: panjang sama dan tidak ada byte yang berbeda; selisih waktu
 /// tidak membocorkan berapa karakter awal yang sudah benar.
-fn sama_waktu(a: &[u8], b: &[u8]) -> bool {
+pub(crate) fn sama_waktu(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
@@ -642,7 +642,7 @@ fn galat_server_value() -> (StatusCode, Json<Value>) {
     )
 }
 
-fn bearer(headers: &HeaderMap) -> String {
+pub(crate) fn bearer(headers: &HeaderMap) -> String {
     headers
         .get(AUTHORIZATION)
         .and_then(|v| v.to_str().ok())

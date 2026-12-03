@@ -1,5 +1,7 @@
 # PR #18 — Backup database harian ke object storage (peningkatan disengaja, 1 Des 2026)
 
+Status: **SUDAH diimplementasi** (`api/src/backup.rs`, tes `api/tests/backup.rs`, cron di `api/vercel.json`).
+
 Bukan paritas: Laravel menulis backup ke disk container (hilang saat restart — Render free tanpa disk persisten). Pemilik memutuskan 1 Des 2026: penulisan ulang menulis ke object storage (technical.md §4 L72-75). Keputusan provider ada di tabel Keputusan di bawah.
 
 ## Endpoint / mekanisme
@@ -59,3 +61,11 @@ Offset WIB = UTC+7: 00:10 WIB = 17:10 UTC, 02:00 WIB = 19:00 UTC (keduanya "kema
 - Kegagalan pengunggahan terlihat sebagai galat (500), bukan sukses diam-diam.
 - vercel.json memuat 2+ entri cron dengan jam WIB yang benar.
 - CI hijau.
+
+**Catatan implementasi PR #18**:
+- Provider: Cloudflare R2 lewat crate `object_store` (fitur `aws` + `fs`). Env B5 wajib; `BACKUP_REGION` default `auto` (R2).
+- `pg_dump --clean --if-exists --no-owner --no-privileges --file <temp> --dbname <DATABASE_URL>` dijalankan lewat `std::process::Command`; `PGPASSWORD` diambil dari URL, `PGCONNECT_TIMEOUT=10`. `PG_DUMP_BIN` hanya jalan pintas tes/lokal.
+- Validasi pasca-dump: berkas >0 byte dan diawali komentar `--`; selain itu tidak diunggah. Unggah gagal = 500 `{"message":"Backup gagal.","errors":{"backup":[…]}}`.
+- Retensi memakai cap waktu di nama objek (bukan mtime), `BACKUP_SIMPAN_HARI` default 14. Kegagalan retensi hanya warning karena dump sudah tersimpan.
+- `file://` memakai `LocalFileSystem` untuk tes; jalur S3/R2 mengirim `Content-Type: application/sql`. Tes mengganti `pg_dump` dengan helper kecil agar tidak bergantung pada postgresql-client di mesin penguji.
+- `api/Dockerfile` ditambahkan dan memasang `postgresql-client`, karena image deploy butuh `pg_dump` (repo sebelumnya belum punya Dockerfile API).

@@ -1,4 +1,4 @@
-﻿[package]
+[package]
 name = "huni-api"
 version = "0.1.0"
 edition = "2024"
@@ -24,6 +24,8 @@ chrono = { version = "0.4", features = ["serde"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
+object_store = { version = "0.14.2", features = ["aws", "fs"] }
+url = "2.5.9"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

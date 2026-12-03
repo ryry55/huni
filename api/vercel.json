@@ -1,0 +1,6 @@
+{
+  "crons": [
+    { "path": "/api/cron/tagihan", "schedule": "10 17 * * *" },
+    { "path": "/api/cron/backup", "schedule": "0 19 * * *" }
+  ]
+}
