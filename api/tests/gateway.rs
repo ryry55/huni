@@ -138,14 +138,25 @@ async fn pengguna_penghuni(db: &PgPool) -> (String, i64) {
 
 /// Kontrak aktif hari ini untuk penghuni 1 + tarif yang berlaku bulan ini.
 async fn kontrak_aktif(db: &PgPool, penghuni: i64) -> Option<i64> {
-    let kamar: Option<i64> = sqlx::query_scalar(
+    let kamar: i64 = match sqlx::query_scalar(
         "SELECT k.id FROM kamar k \
          WHERE NOT EXISTS (SELECT 1 FROM kontrak c WHERE c.kamar_id = k.id AND c.status IN ('aktif','dipesan')) \
          ORDER BY k.id LIMIT 1",
     )
     .fetch_optional(db)
     .await
-    .unwrap()?;
+    .unwrap()
+    {
+        Some(id) => id,
+        None => sqlx::query_scalar(
+            "INSERT INTO kamar (nomor, status_huni, created_at, updated_at) \
+             VALUES ($1, 'kosong', now(), now()) RETURNING id",
+        )
+        .bind(format!("GW{}", acak()))
+        .fetch_one(db)
+        .await
+        .unwrap(),
+    };
     let _: (i64,) = sqlx::query_as(
         "WITH baru AS ( \
              INSERT INTO tarif_sewa (kamar_id, nilai, berlaku_dari, created_at, updated_at) \
@@ -313,12 +324,23 @@ async fn alur_gateway_dan_cron() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(json["message"], "Tagihan tidak ditemukan.");
     let (lain,): (i64,) = sqlx::query_as(
-        "INSERT INTO tagihan (kontrak_id, periode, pokok, jatuh_tempo, status, tarif_terpakai, \
+        "WITH kontrak_lain AS ( \
+             INSERT INTO kontrak (kamar_id, penghuni_id, tgl_masuk, tgl_keluar, tarif_awal, \
+                                  status, created_at, updated_at) \
+             SELECT k.kamar_id, p.id, CURRENT_DATE - 20, CURRENT_DATE - 1, 1000000, \
+                    'selesai', now(), now() \
+             FROM kontrak k, (SELECT id FROM penghuni WHERE id <> $1 ORDER BY id LIMIT 1) p \
+             WHERE k.id = $2 \
+             RETURNING id \
+         ) \
+         INSERT INTO tagihan (kontrak_id, periode, pokok, jatuh_tempo, status, tarif_terpakai, \
                 terbit_pada, created_at, updated_at) \
-         VALUES (1, DATE '2100-01-01' + (nextval('tagihan_id_seq') % 100000)::int, 1000, \
-                CURRENT_DATE, 'belum_bayar', '{}'::json, now(), now(), now()) \
-         RETURNING id",
+         SELECT id, DATE '2100-01-01' + (nextval('tagihan_id_seq') % 100000)::int, 1000, \
+                CURRENT_DATE, 'belum_bayar', '{}'::json, now(), now(), now() \
+         FROM kontrak_lain RETURNING id",
     )
+    .bind(penghuni)
+    .bind(kontrak)
     .fetch_one(&db)
     .await
     .unwrap();

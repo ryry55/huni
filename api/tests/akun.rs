@@ -773,10 +773,10 @@ async fn pemulihan_akun_dan_pdp() {
     let i = penghuni_baru(&db, "kontrakaktif").await;
     let ti = token_login(&mut app, &i.email, "password").await.unwrap();
     let kamar: i64 = sqlx::query_scalar(
-        "SELECT k.id FROM kamar k \
-         WHERE NOT EXISTS (SELECT 1 FROM kontrak c WHERE c.kamar_id = k.id AND c.status IN ('aktif','dipesan')) \
-         ORDER BY k.id LIMIT 1",
+        "INSERT INTO kamar (nomor, status_huni, created_at, updated_at) \
+         VALUES ($1, 'kosong', now(), now()) RETURNING id",
     )
+    .bind(format!("AK{acak}"))
     .fetch_one(&db)
     .await
     .unwrap();

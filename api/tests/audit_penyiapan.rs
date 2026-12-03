@@ -305,7 +305,12 @@ async fn penyiapan_bentuk_data_dan_pemilik_saja() {
         langkah[1]["rincian"],
         format!("{} kamar terdaftar.", kamar.len())
     );
-    assert_eq!(langkah[3]["rincian"], format!("{rekening} rekening aktif."));
+    let harapan_rekening = if rekening > 0 {
+        format!("{rekening} rekening aktif.")
+    } else {
+        "Belum ada rekening aktif.".to_string()
+    };
+    assert_eq!(langkah[3]["rincian"], harapan_rekening);
     if kamar.iter().all(|(_, punya)| *punya) {
         assert_eq!(langkah[2]["rincian"], "Semua kamar sudah punya tarif.");
     } else {
