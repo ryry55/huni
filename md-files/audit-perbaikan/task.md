@@ -705,8 +705,39 @@ web, perilaku runtime Vercel. Rate limiter lintas-instance tetap
 - `cargo audit` tidak tersedia lokal (subcommand belum terpasang).
   Lockfile sudah di-update; hasil advisory wajib divalidasi workflow
   `Audit` setelah push.
-- Implementasi dipush ke branch `perbaikan/audit-2` sebagai commit
-  `92ea913` (`fix(audit): close third audit findings`). Semgrep lokal dan CI
-  lulus: 0 finding pada 205 file; Web CI juga lulus. API CI masih berjalan
-  saat catatan ini diperbarui, dan workflow Audit sedang memvalidasi lockfile.
-  E2E browser penuh alur email tetap belum dijalankan.
+- Implementasi dipush ke branch `perbaikan/audit-2` sebagai commit `92ea913`
+  (`fix(audit): close third audit findings`); dokumentasi status ada di
+  `072ab0b`. CI PR #21 lengkap hijau pada head `072ab0b`: API, Web, Semgrep,
+  API smoke, dan workflow Audit (`cargo audit`) semuanya pass. PR siap
+  direview; menunggu persetujuan merge. E2E browser penuh alur email tetap
+  belum dijalankan.
+
+### Verifikasi lanjutan setelah CI (4 Des 2026)
+
+- **Lulus penuh:** `asap-semua-halaman.mjs` 25/25, `e2e-t24.mjs` 43/43,
+  dan `e2e-t28.mjs` 42/42. T24 mencakup aktivasi pengelola dan penegakan
+  wewenang server; T28 mencakup gerbang PDP, anonimisasi, dan penghapusan
+  identitas.
+- **Lulus sebagian:** `e2e-t25.mjs` 22/30 (usulan tarif berhasil, tetapi
+  notifikasi in-app/email usulan tidak muncul); `e2e-t27.mjs` 19/23 (token
+  aktivasi/reset dan login lulus, beberapa pesan UI/format surat gagal);
+  `e2e-t26.mjs` 23/32 (pengajuan dan jejak usulan ada, asersi antrean/approval
+  gagal, lalu cleanup kedaluwarsa memanggil `docker compose` yang tidak ada);
+  `e2e-r3.mjs` 46/50 (pembayaran/denda/simulasi perlu triase); dan
+  `e2e-t9.mjs` 24/26 (angka denda dan satu pemeriksaan akses perlu triase).
+  Tes tidak diubah agar lulus.
+- **Backup:** `cargo test --test backup` lulus 1/1, mencakup secret, advisory
+  lock, dump gagal/0-byte, unggah `file://`, dan retensi. Cabang S3 belum
+  dapat dijalankan karena image MinIO tidak dapat di-pull dari Docker Hub
+  maupun Quay pada environment ini (`pull access denied`/`401`).
+- **Docker web:** `docker build -t huni-web ./web` lulus. Container standalone
+  awalnya berhenti karena konfigurasi Nginx memang membutuhkan upstream
+  `api-web`; setelah diberi network alias upstream, SPA menjawab HTTP 200.
+- Temuan nyata yang dipisahkan ke audit keempat: jalur `usulan::ajukan`
+  menulis usulan dan audit, tetapi tidak memanggil `notifikasi::kirim_in_app`;
+  belum ada pengiriman email untuk event notifikasi (SMTP saat ini hanya
+  mengirim tautan akun). Implementasinya tidak dimasukkan ke PR #21.
+- **Tertunda:** audit penuh `portal.rs`/`kebijakan.rs` dan perbaikan audit
+  keempat di branch terpisah; rate limiter lintas-instance; verifikasi
+  runtime Vercel setelah merge/deploy. E2E yang memerlukan `docker compose`
+  perlu harness/recipe lokal yang sesuai stack Rust ini.
