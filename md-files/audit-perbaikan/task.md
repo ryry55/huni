@@ -705,6 +705,8 @@ web, perilaku runtime Vercel. Rate limiter lintas-instance tetap
 - `cargo audit` tidak tersedia lokal (subcommand belum terpasang).
   Lockfile sudah di-update; hasil advisory wajib divalidasi workflow
   `Audit` setelah push.
-- Perubahan siap di-commit/push ke branch `perbaikan/audit-2`. Setelah push,
-  tunggu CI PR #21 lengkap (API, Web, Semgrep, Smoke, Audit). E2E browser
-  penuh alur email tetap belum dijalankan.
+- Implementasi dipush ke branch `perbaikan/audit-2` sebagai commit
+  `92ea913` (`fix(audit): close third audit findings`). Semgrep lokal dan CI
+  lulus: 0 finding pada 205 file; Web CI juga lulus. API CI masih berjalan
+  saat catatan ini diperbarui, dan workflow Audit sedang memvalidasi lockfile.
+  E2E browser penuh alur email tetap belum dijalankan.
