@@ -37,9 +37,10 @@ Prasyarat untuk repo Rust ini (tidak ada `periksa.ps1`, `docker compose`, atau
 4. **Chrome hidup** dengan `--remote-debugging-port=9222` (`CDP_BASE` bila
    berbeda).
 5. **Mailpit hidup** di `MAILPIT_URL` (bawaan `http://localhost:8025`) untuk
-   `e2e-t25`, `e2e-t27`, dan `e2e-t28`. API belum mengirim email sungguhan
-   (D9, lihat `api/src/akun.rs`), jadi bagian kotak surat skrip itu gagal
-   sampai SMTP diimplementasikan.
+   `e2e-t25`, `e2e-t27`, dan `e2e-t28`. Jalankan API dengan `SMTP_HOST=localhost`,
+   `SMTP_PORT=1025`, `SMTP_TLS=none`, `MAIL_FROM=noreply@huni.test`, dan
+   `HUNI_PUBLIC_URL=http://localhost:3000` agar tautan aktivasi/reset masuk ke
+   Mailpit.
 6. Jalankan satu per satu: `node tests-e2e/<berkas>.mjs`. Tangkapan layar
    ditulis ke `tests-e2e/tangkapan/` (gitignored).
 

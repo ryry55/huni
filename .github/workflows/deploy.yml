@@ -19,8 +19,9 @@ jobs:
     # and says exactly that. Adding the secret activates deploys, no edit.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # nosemgrep: yaml.github-actions.security.workflow-run-target-code-checkout.workflow-run-target-code-checkout
         with:
+          # Only the successful push-to-main SHA passes the job-level gate above.
           ref: ${{ github.event.workflow_run.head_sha }}
       - name: Deploy API container to Vercel
         env:
@@ -44,8 +45,9 @@ jobs:
     # run when the image stops building.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # nosemgrep: yaml.github-actions.security.workflow-run-target-code-checkout.workflow-run-target-code-checkout
         with:
+          # Only the successful push-to-main SHA passes the job-level gate above.
           ref: ${{ github.event.workflow_run.head_sha }}
       - name: Build image web
         run: docker build -t huni-web ./web

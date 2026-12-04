@@ -1,8 +1,8 @@
 //! Akun pengelola & wewenang — PengelolaController parity (T24, T27, T28).
 //!
 //! Akun lahir dengan sandi acak 64 karakter yang tidak diketahui siapa pun;
-//! email aktivasi ditunda (D9, sama seperti penghuni) — baris `token_akun`
-//! tetap ditulis, `tautan_aktivasi_terkirim` selalu false.
+//! email aktivasi dikirim setelah commit bila SMTP dikonfigurasi — baris
+//! `token_akun` tetap hanya menyimpan hash token.
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -11,6 +11,7 @@ use axum::response::IntoResponse;
 use serde_json::{Value, json};
 
 use crate::AppState;
+use crate::email;
 use crate::fasilitas::{catat_entitas, galat_bidang, galat_server};
 use crate::pengguna::{Pengguna, peran};
 use crate::penghuni::{email_sah, hash_sha256, sandi_acak, token_acak};
@@ -255,8 +256,18 @@ async fn wewenang_urut(
 }
 
 /// TautanAkun::kirimAman — token lama yang belum dipakai dihapus, token baru
-/// ditulis; pengiriman email menyusul (D9), jadi hasilnya selalu false.
+/// ditulis lalu dikirim setelah transaksi selesai.
 async fn kirim_tautan_aman(state: &AppState, user_id: i64) -> bool {
+    let penerima: Option<(String, String)> =
+        sqlx::query_as("SELECT name, email FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_optional(&state.db)
+            .await
+            .unwrap_or(None);
+    let Some((nama, penerima)) = penerima else {
+        return false;
+    };
+    let token_mentah = token_acak();
     let hasil: sqlx::Result<()> = async {
         let mut tx = state.db.begin().await?;
         sqlx::query(
@@ -270,7 +281,7 @@ async fn kirim_tautan_aman(state: &AppState, user_id: i64) -> bool {
              VALUES ($1, 'aktivasi', $2, now() + ($3::int * interval '1 day'), now())",
         )
         .bind(user_id)
-        .bind(hash_sha256(&token_acak()))
+        .bind(hash_sha256(&token_mentah))
         .bind(HARI_TAUTAN)
         .execute(&mut *tx)
         .await?;
@@ -279,8 +290,9 @@ async fn kirim_tautan_aman(state: &AppState, user_id: i64) -> bool {
     .await;
     if let Err(e) = hasil {
         tracing::warn!("tautan aktivasi pengelola gagal ditulis: {e}");
+        return false;
     }
-    false
+    email::kirim_tautan(&penerima, &nama, "aktivasi", &token_mentah).await
 }
 
 /// POST /api/pengelola — 201, akun pengelola + wewenang dalam satu tx.
@@ -377,6 +389,11 @@ pub async fn ubah(
         .await
         .map_err(galat_server)?;
     if email_berubah {
+        sqlx::query("DELETE FROM token_akun WHERE user_id = $1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(galat_server)?;
         sqlx::query(
             "UPDATE users SET email_verified_at = NULL, wajib_ganti_sandi = false WHERE id = $1",
         )

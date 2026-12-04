@@ -1502,7 +1502,7 @@ async fn tutup_transaksi(
     sqlx::query(
         "UPDATE transaksi_gateway SET status = 'dibayar', transaction_id = $1, \
                 transaction_status = $2, fraud_status = $3, dibayar_pada = $4::timestamp, \
-                updated_at = now() WHERE id = $5",
+                updated_at = now() WHERE id = $5 AND status <> 'dibayar'",
     )
     .bind(t.transaction_id)
     .bind(t.transaction_status)
@@ -1519,6 +1519,17 @@ pub(crate) async fn catat_pembayaran(
     p: CatatPembayaran<'_>,
 ) -> Result<PembayaranDicatat, TolakanPembayaran> {
     let mut tx = state.db.begin().await.map_err(TolakanPembayaran::Gagal)?;
+    // Webhook settlement dan expire harus antre pada baris gateway yang sama
+    // dengan pencatatan uang. Tanpa ini expire dapat menyelip setelah cabang
+    // "tagihan sudah lunas" rollback, tetapi sebelum fallback menandai gateway.
+    if let Some(t) = &p.transaksi {
+        sqlx::query("SELECT id FROM transaksi_gateway WHERE id = $1 FOR UPDATE")
+            .bind(t.id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(TolakanPembayaran::Gagal)?
+            .ok_or(TolakanPembayaran::TidakDitemukan)?;
+    }
     // Baca ulang dengan kunci: dua pembayaran bersamaan sama-sama membaca
     // sisa lama tanpa ini. FOR UPDATE OF t hanya baris tagihan, bukan join.
     let terkunci: Option<(String, i64, Option<String>)> = sqlx::query_as(
@@ -1618,9 +1629,21 @@ pub(crate) async fn catat_pembayaran(
     };
     let sisa = total - dibayar;
     if sisa <= 0 {
+        if let Some(t) = &p.transaksi {
+            tutup_transaksi(&mut tx, t)
+                .await
+                .map_err(TolakanPembayaran::Gagal)?;
+            tx.commit().await.map_err(TolakanPembayaran::Gagal)?;
+        }
         return Err(TolakanPembayaran::Lunas(dibayar));
     }
     if p.jumlah > sisa {
+        if let Some(t) = &p.transaksi {
+            tutup_transaksi(&mut tx, t)
+                .await
+                .map_err(TolakanPembayaran::Gagal)?;
+            tx.commit().await.map_err(TolakanPembayaran::Gagal)?;
+        }
         return Err(TolakanPembayaran::MelebihiSisa {
             jumlah: p.jumlah,
             sisa,

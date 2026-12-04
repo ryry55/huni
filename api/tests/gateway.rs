@@ -570,6 +570,30 @@ async fn alur_gateway_dan_cron() {
         "transaksi sudah selesai (dibayar), status gagal diabaikan"
     );
 
+    // Status lama yang datang belakangan tidak boleh menurunkan transaksi kedaluwarsa.
+    let tagihan_expire = buat_tagihan(&db, kontrak, 1_000, "belum_bayar").await;
+    let order_expire = format!("KOS-{tagihan_expire}-expire");
+    buat_transaksi(&db, tagihan_expire, &order_expire, 1_000, Some("https://x")).await;
+    let (status, _) = webhook(
+        &mut app,
+        notifikasi(&order_expire, "1000.00", "expire", None),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = webhook(
+        &mut app,
+        notifikasi(&order_expire, "1000.00", "pending", None),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let status_gateway: (String,) =
+        sqlx::query_as("SELECT status FROM transaksi_gateway WHERE order_id = $1")
+            .bind(&order_expire)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(status_gateway.0, "kedaluwarsa");
+
     // Capture hanya lunas bila fraud diterima.
     let tagihan_capture = buat_tagihan(&db, kontrak, 1_000, "belum_bayar").await;
     let order_capture = format!("KOS-{tagihan_capture}-capture");

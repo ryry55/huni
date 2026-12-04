@@ -476,7 +476,8 @@ pub async fn webhook(
         };
         let hasil = sqlx::query(
             "UPDATE transaksi_gateway SET status = $1, transaction_id = $2, \
-                    transaction_status = $3, fraud_status = $4, updated_at = now() WHERE id = $5",
+                    transaction_status = $3, fraud_status = $4, updated_at = now() \
+             WHERE id = $5 AND status = 'menunggu'",
         )
         .bind(status_baru)
         .bind(transaction_id.as_deref())
@@ -495,7 +496,8 @@ pub async fn webhook(
     // `pending` dan status lain: dicatat apa adanya, tanpa mengubah tagihan.
     let hasil = sqlx::query(
         "UPDATE transaksi_gateway SET transaction_id = $1, transaction_status = $2, \
-                fraud_status = $3, updated_at = now() WHERE id = $4",
+                fraud_status = $3, updated_at = now() \
+         WHERE id = $4 AND status = 'menunggu'",
     )
     .bind(transaction_id.as_deref())
     .bind(&transaction_status)
@@ -645,7 +647,7 @@ async fn tandai_dibayar(
     let hasil = sqlx::query(
         "UPDATE transaksi_gateway SET status = 'dibayar', transaction_id = $1, \
                 transaction_status = $2, fraud_status = $3, dibayar_pada = $4::timestamp, \
-                updated_at = now() WHERE id = $5",
+                updated_at = now() WHERE id = $5 AND status <> 'dibayar'",
     )
     .bind(transaction_id)
     .bind(transaction_status)
