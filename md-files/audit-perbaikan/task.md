@@ -63,6 +63,27 @@ tanpa mengubah bentuk respons atau pesan validasi Laravel — paritas tetap.
 - E2E lokal dijalankan pada stack: database uji ber-seed + API + Vite (proxy
   same-origin) + Chrome CDP + Mailpit.
 
+## Hasil verifikasi E2E (4 Des 2026)
+
+Setiap skrip diawali reset skema + seed dan proses API baru; profil browser
+dibersihkan (localStorage/simulasi) antar-skrip.
+
+- **Lulus penuh (26 skrip):** t1–t7, t18, t19, t20, aksesibilitas,
+  anniversary, fase35, kerusakan, nama-kos, perangkat, api-skeleton,
+  balapan-t4, balapan-t5, galat-muat, kartu-tabel, pembalik, qris,
+  tata-letak, tiga-peran — dan **uji-pwa 26/26** terhadap `vite preview`
+  (service worker hanya ada di build produksi).
+- **Terhenti di kotak surat (8 skrip):** asap, r3, t9, t24, t25, t26, t27,
+  t28. Seluruh langkah sebelum email lulus; aktivasi akun butuh SMTP yang
+  belum diimplementasikan (D9). Bukan regresi kode.
+- **Sebagian (1 skrip):** uji-proxy 3/5 — pemeriksaan pembatas IP lulus;
+  dua pemeriksaan membaca log lewat `docker compose logs`, infrastruktur yang
+  tidak ada di repo ini (API Rust juga belum menulis entri `permintaan.gagal`
+  ala Laravel). Dicatat sebagai utang lingkungan.
+- **CI smoke** (`uji-api-skeleton`) lolos lokal terhadap seed baru setelah
+  ekspektasi `hari_denda` diselaraskan dengan R-03 (tenggang 7 → 3 hari
+  denda dari 10 hari terlambat).
+
 ## Temuan saat suite E2E dijalankan (ditriase, bukan dipetunjuk-cocok)
 
 Menjalankan seluruh skrip menemukan empat beda nyata; yang diperbaiki adalah
