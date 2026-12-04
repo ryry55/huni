@@ -6,6 +6,9 @@ eksekusi & penyimpangan dari spesifikasi ada di bagian akhir dokumen. Dokumen in
 (manusia/agen) yang mengeksekusinya. Audit ulang dilakukan report-only dengan
 membaca ulang seluruh kode; 20 temuan di bawah sudah di-spot-check manual di
 repo (semua nomor baris diverifikasi terhadap `main` = `358f9e2`, tree bersih).
+**Audit ketiga** (4 Des 2026, setelah `c1901ff`; report-only) menambah 4
+temuan baru K1–K4 — spesifikasi lengkapnya di bagian "Audit ketiga" di
+akhir dokumen.
 
 **Cara membaca tiap temuan:** setiap item punya (a) lokasi file+baris,
 (b) kode saat ini, (c) skenario gagal yang konkret, (d) perbaikan terkecil.
@@ -524,3 +527,184 @@ produksi + preview) tetap terkunci lingkungan, sama seperti sebelumnya.
   Duplikasi `strval`/`selisih` dan `deteksi_mime` sengaja tidak dilebur:
   `deteksi_mime` kerusakan hanya menerima JPEG/PNG/WEBP sedangkan rekening
   juga GIF/BMP — peleburan akan mengubah perilaku, bukan merapikan.
+
+---
+
+## Audit ketiga (4 Des 2026, setelah `c1901ff` — report-only)
+
+Fokus: diff dua commit perbaikan audit 2 (`c24e477`, `c1901ff`), jalur
+uang/auth/email, plus `cargo audit` pertama kali dijalankan lewat workflow
+`Audit` (dipicu manual — run 47336593695, **gagal**: lihat K1). Semua nomor
+baris di bawah diverifikasi terhadap head `c1901ff`, tree bersih. Temuan
+memakai awalan K supaya tidak tertukar dengan #1–#20 di atas. Aturan tetap
+di bagian atas dokumen berlaku juga di sini (paritas Laravel, jangan ubah
+tes agar lolos, gate fmt/clippy/tes, peringatan zona waktu #5).
+
+Rencana eksekusi: K1–K4 sekaligus ke branch `perbaikan/audit-2` (PR #21);
+K5 dirapikan hanya karena filenya memang tersentuh K3/K4. Saat audit
+dilakukan, keempat check CI PR #21 hijau (API, Web, Semgrep, Smoke) — PR
+tetap layak direview apa adanya; K1–K4 adalah laporan lanjutan, bukan
+pembatalan.
+
+### K1 (wajib) `cargo audit` merah: `libsqlite3-sys` 0.30.1 — RUSTSEC-2026-0459
+
+- Lokasi: `api/Cargo.lock` (baris ±1269).
+- Masalah: advisory medium 6.8 (CVE-2026-119375, SQLite). Crate ditarik
+  `sqlx-sqlite` — dependensi opsional `sqlx` yang tidak pernah
+  dikompilasi (hanya fitur `postgres` yang aktif di `Cargo.toml`), tapi
+  `cargo audit` memindai seluruh lockfile. Ada sejak commit skeleton
+  `522edf9` — bukan buatan PR #21. Workflow `Audit`
+  (`.github/workflows/audit.yml`, Senin 13:00 WIB) akan merah tiap pekan
+  sampai diperbaiki.
+- Perbaikan: `cargo update -p libsqlite3-sys` saja — dry-run
+  terverifikasi: 0.30.1 → 0.40.0, hanya 1 paket berubah, kompatibel.
+  Nol perubahan kode.
+- Warning audit lain (tidak menggagalkan CI; tanpa tindakan sekarang):
+  chrono 0.4.45 "unmaintained" (belum ada pengganti), humantime via
+  `object_store`, pin-project-lite 0.2.18 yanked.
+
+### K2 (wajib) `mulai` bayar-daring mem-DELETE transaksi kedaluwarsa → settlement nyaris bersamaan hilang
+
+- Lokasi: `api/src/gateway.rs:210-218` (cabang tautan mati pada reuse).
+- Kode saat ini:
+  ```rust
+  // Tautan mati atau sisa kegagalan parsial: tidak ada yang bisa
+  // membayarnya, dan ia menyita indeks satu-menunggu-per-tagihan.
+  // Buang, buat baru.
+  sqlx::query("DELETE FROM transaksi_gateway WHERE id = $1")
+  ```
+- Salah karena: penghuni membayar di detik terakhir (mis. menit ke-59),
+  lalu membuka halaman lagi di menit ke-61 → baris `menunggu` yang
+  kedaluwarsa di-DELETE → webhook settlement tiba beberapa detik
+  kemudian → `order_id tidak dikenal` (`gateway.rs:440`) → dibalas 200,
+  Midtrans berhenti mencoba ulang. Uang sudah dipotong Midtrans tapi
+  tidak pernah tercatat; tagihan tetap belum lunas, tanpa jejak.
+- Perbaikan terkecil: baris kedaluwarsa yang PUNYA `redirect_url`
+  di-UPDATE `status = 'kedaluwarsa'` (nilai sah di CHECK constraint
+  `0001_baseline.sql:1184`; status ini sudah dipakai jalur webhook
+  `expire` di `gateway.rs:472`), JANGAN DELETE. Partial index
+  `transaksi_gateway_satu_menunggu_per_tagihan` tetap terbebas karena
+  hanya menghitung `menunggu`. DELETE tetap untuk baris kedaluwarsa
+  tanpa redirect (sisa kegagalan parsial; tidak mungkin dibayar orang
+  lain) — tes existing `masih.is_none()` (`api/tests/gateway.rs:441-446`)
+  tidak boleh rusak. Sesuaikan komentar cabangnya supaya menjelaskan
+  kenapa baris ber-tautan disimpan, bukan dibuang (jejak uang untuk
+  settlement yang terlambat).
+- Kenapa jalur webhook TIDAK perlu diubah (diverifikasi terhadap
+  `c1901ff`): `catat_dibayar` idempoten hanya menolak
+  `status_trx == "dibayar"` (`gateway.rs:530`), dan `tutup_transaksi`
+  menutup dengan `WHERE ... status <> 'dibayar'` (`tagihan.rs:1505`) —
+  baris `kedaluwarsa` tetap ditemukan lewat `order_id`, uang tercatat,
+  status maju ke `dibayar`.
+- Tes regresi (WAJIB) di `api/tests/gateway.rs` (helper `buat_transaksi`
+  dan `notifikasi` sudah ada di berkas):
+  1. `buat_transaksi` dengan redirect, lalu `UPDATE ... SET
+     kedaluwarsa_pada = now() - interval '1 minute'` untuk baris itu.
+  2. POST `/bayar-daring` lagi → transaksi baru dibuat DAN baris lama
+     MASIH ADA berstatus `kedaluwarsa`.
+  3. POST webhook `notifikasi(order_id_lama, gross, "settlement", None)`
+     → 200 "Pembayaran tercatat." → pembayaran masuk tagihan dan
+     transaksi lama menjadi `dibayar`.
+
+### K3 (sebaiknya) perbandingan email `penghuni::ubah` masih case-sensitive
+
+- Lokasi (4 titik — semua yang tersisa; input email memang sudah
+  di-lowercase oleh `validasi`, `penghuni.rs:122` / `pengelola.rs:148`):
+  - `api/src/penghuni.rs:290` — pre-check duplikat, satu-satunya lookup
+    email yang belum ikut diperbaiki #6:
+    ```rust
+    "SELECT id FROM users WHERE email = $1 AND penghuni_id IS DISTINCT FROM $2",
+    ```
+  - `api/src/penghuni.rs:277` — gerbang 409 akun aktif: `email != *ue`.
+  - `api/src/penghuni.rs:334` — `email_berubah`:
+    `user_email.as_deref() != Some(email.as_str())`.
+  - `api/src/pengelola.rs:379` — `email_lama != masukan.email` (pola
+    `email_berubah` yang sama di modul pengelola).
+- Salah karena: kolom dibandingkan exact-match terhadap input yang sudah
+  di-lowercase. Data lama tersimpan kapital (`Ali@x.com`, persis skenario
+  tes `lupa_sandi_menemukan_email_kapital`) → pre-check lolos untuk email
+  yang sebenarnya sudah dipakai → dua akun beda kapital saja →
+  login/lupa-sandi (`lower(email)` + `fetch_one`) menemukan 2 baris →
+  500. Dua perbandingan teks kena kelas bug yang sama: akun tersimpan
+  `Ali@x.com`, pengelola kirim `ali@x.com` (email sama, hanya beda
+  kapital) → (a) 409 "Email akun yang sudah aktif tidak bisa diubah"
+  padahal emailnya tidak diubah; (b) `email_berubah` palsu → aktivasi
+  dibatalkan + tautan baru yang tidak pernah diminta.
+- Perbaikan: pre-check menjadi `WHERE lower(email) = $1 AND ...` (satu
+  kata; `$1` sudah lowercase). Tiga perbandingan teks (277, 334,
+  pengelola 379) dibuat case-insensitive dengan `eq_ignore_ascii_case` —
+  email tetap tersimpan lowercase dari input seperti sekarang.
+- Tes regresi: user tersimpan `Ali@x.com` (insert SQL kapital) →
+  (a) PUT penghuni dengan `ali@x.com` → 200, `tautan_aktivasi_terkirim`
+  null (email tidak dianggap berubah), akun tersimpan lowercase;
+  (b) user lain `Budi@x.com` → PUT penghuni dengan `budi@x.com` → 422
+  "Email sudah dipakai akun lain."
+
+### K4 (sebaiknya) SMTP tanpa timeout eksplisit
+
+- Lokasi: `api/src/email.rs:94` (`let mut builder = builder.port(port);`).
+- Salah karena: lettre ber-default 60 detik per perintah SMTP; hasil
+  pengiriman ditunggu inline (masuk `tautan_aktivasi_terkirim` di
+  respons). Server SMTP macet → POST/PUT penghuni dan `lupa-sandi`
+  menggantung sampai menit-menit per email.
+- Perbaikan: satu baris —
+  `let mut builder = builder.port(port).timeout(Some(std::time::Duration::from_secs(10)));`
+  — `AsyncSmtpTransportBuilder::timeout` tersedia di lettre 0.11.25
+  (`async_transport.rs:416`). Jalur no-op (tanpa `SMTP_HOST`) tidak
+  tersentuh.
+
+### K5 (nice to have) baris mati — dirapikan karena filenya tersentuh K3/K4
+
+- `api/src/penghuni.rs:374`: `let _ = email_lama;` — hapus beserta kolom
+  `email` di SELECT `penghuni.rs:258` dan tipe tuple-nya; variabel tidak
+  dipakai lagi.
+- `api/src/email.rs:64`: `isi.clone()` — `isi` tidak dipakai lagi
+  setelahnya; `singlepart(SinglePart::plain(isi))` langsung.
+
+## Yang sudah benar hasil audit ketiga — jangan disentuh
+
+- Urutan kunci gateway → tagihan di `catat_pembayaran` konsisten di semua
+  pemanggil (tidak ada siklus deadlock baru).
+- Status terminal webhook terlindungi + tes regresi (settlement tidak
+  mundur ke `expire`, `gateway.rs:467`).
+- Perbandingan MAC konstan-waktu (`sama_waktu`) di semua jalur.
+- SMTP tanpa konfigurasi = no-op aman (tidak panic, tidak menunggu).
+- Token mentah hanya dikirim setelah `tx.commit()`.
+
+## Gate & catatan eksekusi (audit ketiga)
+
+- Gate sama dengan bagian atas: `cargo fmt --check`,
+  `cargo clippy --all-targets -- -D warnings`, seluruh tes API
+  (`DATABASE_URL=postgres://huni:huni@localhost:5433/huni_test` +
+  `APP_KEY`) dan tes web hijau. Setelah merge ke `main`, jalankan ulang
+  workflow `Audit` (`gh workflow run Audit --ref main`) sampai hijau.
+- Catat hasil eksekusi di bagian ini (tanggal, gate, temuan saat suite
+  dijalankan — ditriase, bukan dipetunjuk-cocok).
+
+**Not checked (audit ketiga):** e2e browser penuh untuk alur email
+(t25/27/28 + Mailpit — hanya smoke SMTP manual `localhost:1025` yang
+terverifikasi), `backup.rs` jalur object storage,
+`notifikasi.rs`/`portal.rs`/`kebijakan.rs` (dibaca sekilas), Docker build
+web, perilaku runtime Vercel. Rate limiter lintas-instance tetap
+  pekerjaan terpisah (sudah tercatat sebagai shortcut di kode).
+
+### Hasil eksekusi audit ketiga (4 Des 2026)
+
+- **K1–K5 selesai lokal:** `cargo update -p libsqlite3-sys` mengubah hanya
+  lockfile 0.30.1 → 0.40.0; gateway menyimpan transaksi ber-tautan sebagai
+  `kedaluwarsa` tetapi tetap menghapus sisa tanpa tautan; email kini
+  case-insensitive di pre-check/perbandingan legacy; SMTP timeout 10 detik;
+  dua baris mati dihapus.
+- Regresi ditambahkan di `api/tests/gateway.rs`, `api/tests/penghuni.rs`,
+  dan `api/tests/pengelola.rs`.
+- Gate lokal lulus: `cargo fmt --all -- --check`,
+  `cargo clippy --all-targets -- -D warnings`, `cargo test --all` (23 unit
+  + seluruh integrasi), `npm run lint`, `npm run build`, dan
+  `git diff --check`. `huni_test` di-reset memakai baseline + seed resmi;
+  tes API memakai `APP_KEY` dari recipe README.
+- `cargo audit` tidak tersedia lokal (subcommand belum terpasang).
+  Lockfile sudah di-update; hasil advisory wajib divalidasi workflow
+  `Audit` setelah push.
+- Perubahan siap di-commit/push ke branch `perbaikan/audit-2`. Setelah push,
+  tunggu CI PR #21 lengkap (API, Web, Semgrep, Smoke, Audit). E2E browser
+  penuh alur email tetap belum dijalankan.

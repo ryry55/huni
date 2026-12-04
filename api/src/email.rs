@@ -61,7 +61,7 @@ pub(crate) async fn kirim_tautan(email: &str, nama: &str, jenis: &str, token: &s
         })
         .subject(judul)
         .header(header::ContentType::TEXT_PLAIN)
-        .singlepart(SinglePart::plain(isi.clone()))
+        .singlepart(SinglePart::plain(isi))
     {
         Ok(v) => v,
         Err(e) => {
@@ -91,7 +91,9 @@ pub(crate) async fn kirim_tautan(email: &str, nama: &str, jenis: &str, token: &s
             }
         },
     };
-    let mut builder = builder.port(port);
+    let mut builder = builder
+        .port(port)
+        .timeout(Some(std::time::Duration::from_secs(10)));
     if let Some(creds) = creds {
         builder = builder.credentials(creds);
     }

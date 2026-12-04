@@ -376,7 +376,7 @@ pub async fn ubah(
         return Err(bukan_pengelola());
     }
 
-    let email_berubah = email_lama != masukan.email;
+    let email_berubah = !email_lama.eq_ignore_ascii_case(&masukan.email);
     let wewenang_lama = wewenang_urut(&state.db, id).await?;
     let tersimpan = unik(&masukan.wewenang);
 

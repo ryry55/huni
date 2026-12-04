@@ -207,14 +207,22 @@ pub async fn mulai(
             )
                 .into_response());
         }
-        // Tautan mati atau sisa kegagalan parsial: tidak ada yang bisa
-        // membayarnya, dan ia menyita indeks satu-menunggu-per-tagihan.
-        // Buang, buat baru.
-        sqlx::query("DELETE FROM transaksi_gateway WHERE id = $1")
-            .bind(transaksi_id)
-            .execute(&state.db)
-            .await
-            .map_err(galat_server)?;
+        if redirect.is_some() {
+            // Simpan order bertautan agar settlement yang terlambat tetap
+            // bisa dicatat setelah dibuat tautan pengganti.
+            sqlx::query("UPDATE transaksi_gateway SET status = 'kedaluwarsa' WHERE id = $1")
+                .bind(transaksi_id)
+                .execute(&state.db)
+                .await
+                .map_err(galat_server)?;
+        } else {
+            // Sisa kegagalan parsial tak punya tautan yang bisa dibayar.
+            sqlx::query("DELETE FROM transaksi_gateway WHERE id = $1")
+                .bind(transaksi_id)
+                .execute(&state.db)
+                .await
+                .map_err(galat_server)?;
+        }
     }
 
     let total = match row

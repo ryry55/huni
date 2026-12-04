@@ -401,6 +401,64 @@ async fn alur_gateway_dan_cron() {
         std::env::set_var("MIDTRANS_KEDALUWARSA_MENIT", "60");
     }
 
+    // Settlement setelah tautan kedaluwarsa tetap tercatat meski refresh
+    // sudah membuat transaksi pengganti.
+    let tagihan_terlambat = buat_tagihan(&db, kontrak, 2_000, "belum_bayar").await;
+    let order_lama = format!("KOS-{tagihan_terlambat}-lama");
+    let transaksi_lama = buat_transaksi(
+        &db,
+        tagihan_terlambat,
+        &order_lama,
+        2_000,
+        Some("https://contoh.test/pay/lama"),
+    )
+    .await;
+    sqlx::query(
+        "UPDATE transaksi_gateway SET kedaluwarsa_pada = now() - interval '1 minute' \
+         WHERE id = $1",
+    )
+    .bind(transaksi_lama)
+    .execute(&db)
+    .await
+    .unwrap();
+    let (status, json) = json_req(
+        &mut app,
+        Some(&t_penghuni),
+        "POST",
+        &format!("/api/tagihan/{tagihan_terlambat}/bayar-daring"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{json}");
+    let status_lama: (String,) =
+        sqlx::query_as("SELECT status FROM transaksi_gateway WHERE id = $1")
+            .bind(transaksi_lama)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(status_lama.0, "kedaluwarsa");
+    let (status, json) = webhook(
+        &mut app,
+        notifikasi(&order_lama, "2000.00", "settlement", None),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    assert_eq!(json["message"], "Pembayaran tercatat.");
+    let status_lama: (String,) =
+        sqlx::query_as("SELECT status FROM transaksi_gateway WHERE id = $1")
+            .bind(transaksi_lama)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(status_lama.0, "dibayar");
+    let pembayaran_lama: (i64,) =
+        sqlx::query_as("SELECT jumlah::bigint FROM pembayaran WHERE referensi = $1")
+            .bind(&order_lama)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(pembayaran_lama.0, 2_000);
+
     // Transaksi menunggu tanpa tautan (kegagalan parsial) dibuang, bukan dipakai.
     let sisa = buat_transaksi(
         &db,

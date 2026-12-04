@@ -254,8 +254,8 @@ pub async fn ubah(
     wewenang(&state, &pengguna, "kelola_penghuni").await?;
     let (nama, email, no_hp) = validasi(&bodi)?;
 
-    let (nama_lama, no_hp_lama, email_lama): (String, Option<String>, Option<String>) =
-        sqlx::query_as("SELECT nama, no_hp, email FROM penghuni WHERE id = $1")
+    let (nama_lama, no_hp_lama): (String, Option<String>) =
+        sqlx::query_as("SELECT nama, no_hp FROM penghuni WHERE id = $1")
             .bind(id)
             .fetch_optional(&state.db)
             .await
@@ -274,7 +274,7 @@ pub async fn ubah(
     .unwrap_or((None, None, false));
 
     if let (Some(ue), true) = (&user_email, aktif)
-        && email != *ue
+        && !email.eq_ignore_ascii_case(ue)
     {
         return Err((
             StatusCode::CONFLICT,
@@ -287,7 +287,7 @@ pub async fn ubah(
 
     // Pre-check email baru tidak dipakai akun LAIN.
     let dipakai: Option<i64> = sqlx::query_scalar(
-        "SELECT id FROM users WHERE email = $1 AND penghuni_id IS DISTINCT FROM $2",
+        "SELECT id FROM users WHERE lower(email) = $1 AND penghuni_id IS DISTINCT FROM $2",
     )
     .bind(&email)
     .bind(id)
@@ -331,7 +331,9 @@ pub async fn ubah(
     let mut email_berubah = false;
     let mut token_mentah = None;
     if let Some(uid) = user_id {
-        email_berubah = user_email.as_deref() != Some(email.as_str());
+        email_berubah = !user_email
+            .as_deref()
+            .is_some_and(|lama| lama.eq_ignore_ascii_case(&email));
         sqlx::query("UPDATE users SET name = $1, email = $2, updated_at = now() WHERE id = $3")
             .bind(&nama)
             .bind(&email)
@@ -371,7 +373,6 @@ pub async fn ubah(
             .map_err(galat_server)?;
         }
     }
-    let _ = email_lama;
     tx.commit().await.map_err(galat_server)?;
     let terkirim = match token_mentah {
         Some(token) => email::kirim_tautan(&email, &nama, "aktivasi", &token).await,
