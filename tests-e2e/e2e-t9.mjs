@@ -23,6 +23,7 @@ import {
   mulaiUji,
   jalankan,
   teksMemuat,
+  teksMenyebutAngka,
   rupiah,
   pastikanKebijakan,
   aktifkanAkun,
@@ -212,7 +213,7 @@ jalankan(async () => {
   )
   lapor(
     'rincian menyebut angka denda yang benar',
-    !rincian.galat && teksMemuat(rincian.teks, DENDA_DIHARAPKAN.toLocaleString('id-ID')),
+    !rincian.galat && teksMenyebutAngka(rincian.teks, DENDA_DIHARAPKAN),
     rincian.galat || `diharapkan ${rupiah(DENDA_DIHARAPKAN)}`,
   )
 

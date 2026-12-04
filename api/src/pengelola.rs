@@ -144,7 +144,7 @@ async fn validasi(
 
     let email = match bodi.get("email") {
         None | Some(Value::Null) => String::new(),
-        Some(Value::String(s)) => s.trim().to_string(),
+        Some(Value::String(s)) => s.trim().to_lowercase(),
         Some(_) => return Err(galat_bidang("email harus berupa teks.", "email")),
     };
     if email.is_empty() {
@@ -165,13 +165,14 @@ async fn validasi(
             "email",
         ));
     }
-    let dipakai: Option<i64> =
-        sqlx::query_scalar("SELECT id FROM users WHERE email = $1 AND id IS DISTINCT FROM $2")
-            .bind(&email)
-            .bind(abaikan_id)
-            .fetch_optional(&state.db)
-            .await
-            .map_err(galat_server)?;
+    let dipakai: Option<i64> = sqlx::query_scalar(
+        "SELECT id FROM users WHERE lower(email) = $1 AND id IS DISTINCT FROM $2",
+    )
+    .bind(&email)
+    .bind(abaikan_id)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(galat_server)?;
     if dipakai.is_some() {
         return Err(galat_bidang("Email sudah dipakai akun lain.", "email"));
     }

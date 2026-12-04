@@ -182,7 +182,7 @@ pub async fn simpan(
             return Err(galat_422(
                 &format!(
                     "Kamar {nomor} sudah punya tarif {} yang berlaku sejak {dari}. Untuk mengubah tarif, pakai menu Atur tarif pada kamar tersebut.",
-                    format_rp(*nilai)
+                    crate::tagihan::format_rp(*nilai)
                 ),
                 "tarif",
                 "Tarif tidak sama dengan tarif yang sudah berlaku untuk kamar ini.",
@@ -271,7 +271,19 @@ pub async fn simpan(
     .bind(status_kontrak)
     .fetch_one(&mut *tx)
     .await
-    .map_err(galat_server)?;
+    .map_err(|e| {
+        // Balapan dua POST: pre-check lolos, lock kamar antre, lalu INSERT
+        // kalah oleh index unik parsial. Terjemahkan seperti pre-check.
+        if e.to_string().contains("23505") {
+            galat_422(
+                "Kamar ini sudah punya kontrak aktif atau sudah dipesan. Pilih kamar lain, atau akhiri kontrak yang ada.",
+                "kamar_id",
+                "Kamar ini sudah punya kontrak aktif atau sudah dipesan.",
+            )
+        } else {
+            galat_server(e)
+        }
+    })?;
 
     sqlx::query("UPDATE kamar SET status_huni = $1, updated_at = now() WHERE id = $2")
         .bind(if status_kontrak == "aktif" {
@@ -411,19 +423,6 @@ fn galat_422(pesan: &str, bidang: &str, pesan_bidang: &str) -> (StatusCode, Json
         StatusCode::UNPROCESSABLE_ENTITY,
         Json(json!({ "message": pesan, "errors": { bidang: [pesan_bidang] } })),
     )
-}
-
-/// `Rp 1.500.000` — number_format(n, 0, ',', '.') parity.
-fn format_rp(n: i64) -> String {
-    let s = n.to_string();
-    let mut out = String::new();
-    for (i, c) in s.chars().rev().collect::<Vec<_>>().into_iter().enumerate() {
-        if i % 3 == 0 && i != 0 {
-            out.insert(0, '.');
-        }
-        out.insert(0, c);
-    }
-    format!("Rp {out}")
 }
 
 /// GET /api/cron/kontrak — `kontrak:mulai` 00:05 WIB: kontrak `dipesan`

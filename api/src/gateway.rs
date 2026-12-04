@@ -190,7 +190,11 @@ pub async fn mulai(
     .map_err(galat_server)?;
 
     if let Some((transaksi_id, order_id, jumlah, redirect, kedaluwarsa)) = menunggu {
-        if redirect.is_some() {
+        let tautan_hidup = kedaluwarsa
+            .as_deref()
+            .and_then(|s| NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").ok())
+            .is_some_and(|t| t > wib_now());
+        if redirect.is_some() && tautan_hidup {
             return Ok((
                 StatusCode::OK,
                 Json(simpul_data(
@@ -203,8 +207,9 @@ pub async fn mulai(
             )
                 .into_response());
         }
-        // Sisa kegagalan parsial: tidak ada yang bisa membayarnya, dan ia
-        // menyita indeks satu-menunggu-per-tagihan. Buang, buat baru.
+        // Tautan mati atau sisa kegagalan parsial: tidak ada yang bisa
+        // membayarnya, dan ia menyita indeks satu-menunggu-per-tagihan.
+        // Buang, buat baru.
         sqlx::query("DELETE FROM transaksi_gateway WHERE id = $1")
             .bind(transaksi_id)
             .execute(&state.db)
@@ -237,7 +242,7 @@ pub async fn mulai(
     let order_id = format!("KOS-{id}-{}", now.format("%Y%m%d%H%M%S"));
     let kedaluwarsa_pada = kedaluwarsa(kedaluwarsa_menit());
 
-    let (transaksi_id,): (i64,) = sqlx::query_as(
+    let (transaksi_id,): (i64,) = match sqlx::query_as(
         "INSERT INTO transaksi_gateway (tagihan_id, order_id, jumlah, total_beku, status, \
                 kedaluwarsa_pada, created_at, updated_at) \
          VALUES ($1, $2, $3, $4, 'menunggu', $5::timestamp, now(), now()) RETURNING id",
@@ -249,7 +254,39 @@ pub async fn mulai(
     .bind(&kedaluwarsa_pada)
     .fetch_one(&state.db)
     .await
-    .map_err(galat_server)?;
+    {
+        Ok(row) => row,
+        Err(e) if kode_unik(&e) => {
+            // Klik ganda: permintaan lain sudah menaruh baris menunggu.
+            // Tautannya sah — kembalikan itu, jangan balas 500/konflik.
+            let lain: Option<BarisMenunggu> = sqlx::query_as(
+                "SELECT id, order_id, jumlah::bigint, redirect_url, kedaluwarsa_pada::text \
+                 FROM transaksi_gateway WHERE tagihan_id = $1 AND status = 'menunggu' LIMIT 1",
+            )
+            .bind(id)
+            .fetch_optional(&state.db)
+            .await
+            .map_err(galat_server)?;
+            let Some((_, order_id, jumlah, redirect, kedaluwarsa)) = lain else {
+                return Err(galat_server_value());
+            };
+            return Ok((
+                StatusCode::OK,
+                Json(simpul_data(
+                    &order_id,
+                    jumlah,
+                    redirect.as_deref(),
+                    kedaluwarsa.as_deref(),
+                    false,
+                )),
+            )
+                .into_response());
+        }
+        Err(e) => {
+            tracing::error!("midtrans.simpan_transaksi tagihan={id}: {e}");
+            return Err(galat_server_value());
+        }
+    };
 
     let periode_tagihan =
         chrono::NaiveDate::parse_from_str(&row.periode, "%Y-%m-%d").unwrap_or(hari_ini());
@@ -382,15 +419,21 @@ pub async fn webhook(
         );
     }
 
-    let transaksi: Option<(i64, i64, String, i64, Option<i64>)> = sqlx::query_as(
+    let transaksi: Option<(i64, i64, String, i64, Option<i64>)> = match sqlx::query_as(
         "SELECT id, tagihan_id, status, jumlah::bigint, total_beku::bigint \
          FROM transaksi_gateway WHERE order_id = $1",
     )
     .bind(&order_id)
     .fetch_optional(&state.db)
     .await
-    .ok()
-    .flatten();
+    {
+        Ok(row) => row,
+        Err(e) => {
+            // DB galat tidak boleh disamarkan sebagai "order tidak dikenal":
+            // Midtrans akan berhenti mencoba ulang dan uang bisa hilang.
+            return galat_cari_transaksi(&order_id, e);
+        }
+    };
 
     let Some((trx_id, tagihan_id, status_trx, jumlah_diminta, total_beku)) = transaksi else {
         tracing::warn!("midtrans.order_tidak_dikenal order_id={order_id}");
@@ -643,6 +686,12 @@ fn galat_server_value() -> (StatusCode, Json<Value>) {
     )
 }
 
+/// Pencarian transaksi gagal → 500 (Midtrans retry), bukan 200 "diabaikan".
+fn galat_cari_transaksi(order_id: &str, e: sqlx::Error) -> (StatusCode, Json<Value>) {
+    tracing::error!("midtrans.cari_transaksi order_id={order_id}: {e}");
+    galat_server_value()
+}
+
 pub(crate) fn bearer(headers: &HeaderMap) -> String {
     headers
         .get(AUTHORIZATION)
@@ -737,4 +786,15 @@ pub async fn cron_tagihan(
         StatusCode::OK,
         Json(json!({ "data": { "dijalankan": true, "keluaran": keluaran } })),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn galat_pencarian_transaksi_menjadi_500() {
+        let (status, _) = galat_cari_transaksi("KOS-1", sqlx::Error::RowNotFound);
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    }
 }

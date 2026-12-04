@@ -1,4 +1,5 @@
 import { rupiah, tanggal } from './format.js'
+import { namaBulan } from './bagikan.js'
 import { namaKos } from './identitas.js'
 
 /**
@@ -141,7 +142,7 @@ export function htmlKuitansi(k) {
 export function isianKuitansi(p, t) {
   return {
     id: p.id,
-    periode: t.periode ? tanggal(t.periode) : '—',
+    periode: t.periode ? namaBulan(t.periode) : '—',
     namaKos: namaKos.value,
     nama: t.kontrak?.penghuni?.nama || '—',
     kamar: t.kontrak?.kamar?.nomor || '—',

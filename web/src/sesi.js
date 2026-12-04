@@ -130,6 +130,7 @@ function keluarLokal() {
   perluPersetujuanPdp.value = false
   versiPdp.value = ''
   localStorage.removeItem(KUNCI_TOKEN)
+  simulasiTanggal.bersihkan()
 }
 
 /**

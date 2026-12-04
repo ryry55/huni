@@ -128,7 +128,7 @@ pub async fn lupa_sandi(
     }
 
     let user: Option<(i64, bool)> =
-        sqlx::query_as("SELECT id, email_verified_at IS NULL FROM users WHERE email = $1")
+        sqlx::query_as("SELECT id, email_verified_at IS NULL FROM users WHERE lower(email) = $1")
             .bind(&email)
             .fetch_optional(&state.db)
             .await

@@ -66,7 +66,17 @@ pub(crate) fn dekripsi_dengan(kunci: &[u8; 32], payload: &str) -> Result<String,
     let mac = isi.get("mac").and_then(|v| v.as_str()).ok_or(())?;
 
     let diharapkan = hmac(kunci, iv_b64, value_b64);
-    if !diharapkan.eq_ignore_ascii_case(mac) {
+    // Bandingkan semua byte tanpa early-exit; hex boleh beda kapital.
+    let sama = diharapkan.len() == mac.len()
+        && diharapkan
+            .as_bytes()
+            .iter()
+            .zip(mac.as_bytes())
+            .fold(0u8, |acc, (a, b)| {
+                acc | a.to_ascii_lowercase() ^ b.to_ascii_lowercase()
+            })
+            == 0;
+    if !sama {
         return Err(());
     }
 

@@ -164,3 +164,38 @@ async fn identitas_kos_dari_kebijakan() {
     assert_eq!(status, StatusCode::OK);
     assert!(json["data"]["nama"].as_str().is_some_and(|s| !s.is_empty()));
 }
+
+/// Regresi #10: per_page bukan angka harus 422, bukan diam-diam tanpa batas.
+#[tokio::test]
+async fn per_page_bukan_angka_ditolak() {
+    let Some(state) = app_dengan_db().await else {
+        eprintln!("DATABASE_URL tidak ada — lewati");
+        return;
+    };
+    let mut app = router(state);
+    let (status, json) = kirim(
+        &mut app,
+        Request::post("/api/login")
+            .header("content-type", "application/json")
+            .body(Body::from(
+                r#"{ "email": "pemilik@kos.test", "password": "password" }"#,
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    let token = json["data"]["token"].as_str().unwrap();
+    let (status, json) = kirim(
+        &mut app,
+        Request::get("/api/tagihan?per_page=abc")
+            .header("authorization", format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{json}");
+    assert_eq!(
+        json["errors"]["per_page"][0],
+        "per_page harus berupa bilangan bulat."
+    );
+}

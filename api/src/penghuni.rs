@@ -118,7 +118,7 @@ fn validasi(bodi: &Value) -> Result<HasilValidasi, (StatusCode, Json<Value>)> {
     }
     let email = bodi["email"]
         .as_str()
-        .map(|s| s.trim().to_string())
+        .map(|s| s.trim().to_lowercase())
         .unwrap_or_default();
     if email.is_empty() {
         return Err(galat_bidang(
@@ -163,7 +163,7 @@ pub async fn simpan(
 
     // Pre-check (pola PR #5): email dipakai akun lain — users punya unique
     // sendiri, dan menunggu 23505 di sini hanya menghasilkan 500.
-    let dipakai: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE email = $1")
+    let dipakai: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE lower(email) = $1")
         .bind(&email)
         .fetch_optional(&state.db)
         .await

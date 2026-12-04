@@ -7,6 +7,7 @@
  * karena itulah angka yang dicari; pokok dan total hanya konteks.
  */
 import { rupiah, tanggal } from '../../../format.js'
+import { namaBulan } from '../../../bagikan.js'
 import BarisKosong from '../../../komponen/ui/BarisKosong.vue'
 import LencanaStatus from '../../../komponen/ui/LencanaStatus.vue'
 
@@ -60,7 +61,7 @@ const KOLOM = 11
         </thead>
         <tbody>
           <tr v-for="t in props.daftar" :key="t.id">
-            <td><strong>{{ tanggal(t.periode) }}</strong></td>
+            <td><strong>{{ namaBulan(t.periode) }}</strong></td>
             <td>{{ t.kontrak?.penghuni?.nama || '—' }}</td>
             <td>{{ t.kontrak?.kamar?.nomor || '—' }}</td>
             <td class="kanan">{{ rupiah(t.pokok) }}</td>

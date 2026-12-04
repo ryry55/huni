@@ -265,7 +265,18 @@ pub async fn pasang_untuk_kamar(
     }
     let daftar = bodi.get("fasilitas").cloned().unwrap_or(Value::Null);
     let ids: Vec<i64> = match &daftar {
-        Value::Array(a) => a.iter().filter_map(|v| v.as_i64()).collect(),
+        Value::Array(a) => {
+            let ids: Vec<i64> = a.iter().filter_map(Value::as_i64).collect();
+            // Id non-numerik yang diam-diam dibuang akan menghapus semua
+            // fasilitas kamar; tolak seperti id tak dikenal.
+            if ids.len() != a.len() {
+                return Err(galat_bidang(
+                    "Ada fasilitas yang tidak dikenal.",
+                    "fasilitas",
+                ));
+            }
+            ids
+        }
         _ => {
             return Err(galat_bidang(
                 "Daftar fasilitas wajib dikirim (boleh kosong).",
