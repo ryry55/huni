@@ -309,10 +309,11 @@ let tokenKamar
   const kurangMeta = metaKunci.filter((k) => !(k in (kebijakan.isi?.meta || {})))
   periksa('kebijakan meta kunci lengkap', kurangMeta.length === 0, `kurang: ${kurangMeta.join(',')}`)
 
-  // Pratinjau denda: angka dari Kalkulator (kebijakan seed: 1%/hari, tenggang 3, plafon 50%).
+  // Pratinjau denda: angka dari Kalkulator (kebijakan seed R-03: 1%/hari,
+  // tenggang 7, plafon 30%).
   const prat = await minta('GET', '/api/kebijakan/pratinjau-denda?pokok=1000000&hari_terlambat=10', { token: tokenBaru })
   periksa('pratinjau 200', prat.status === 200, `status=${prat.status} isi=${JSON.stringify(prat.isi)}`)
-  periksa('pratinjau hari_denda 7', prat.isi?.data?.hari_denda === 7, JSON.stringify(prat.isi?.data))
+  periksa('pratinjau hari_denda 3', prat.isi?.data?.hari_denda === 3, JSON.stringify(prat.isi?.data))
 
   // Komponen: pemilik 201; pengelola 202; daftar hanya yang ditetapkan.
   const komponen = await minta('POST', '/api/komponen-biaya', {
