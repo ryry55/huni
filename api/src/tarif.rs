@@ -96,8 +96,8 @@ pub async fn komponen_index(
             "SELECT DISTINCT ON (kb.nama) kb.id, kb.kamar_id, kb.nama, kb.nilai::text, kb.berlaku_dari::text, \
                     (SELECT nomor FROM kamar WHERE id = kb.kamar_id) \
              FROM komponen_biaya kb \
-             WHERE (kb.kamar_id IS NULL OR kb.kamar_id = COALESCE($1, kb.kamar_id)) AND kb.berlaku_dari <= $2::date \
-             ORDER BY kb.nama, kb.berlaku_dari DESC, kb.id DESC",
+             WHERE (kb.kamar_id IS NULL OR kb.kamar_id = $1) AND kb.berlaku_dari <= $2::date \
+             ORDER BY kb.nama, kb.kamar_id IS NULL ASC, kb.berlaku_dari DESC, kb.id DESC",
         )
         .bind(k)
         .bind(&berlaku_pada_str)
@@ -159,7 +159,7 @@ pub async fn kebijakan_index(
     };
     let sql_text = format!(
         "SELECT k.id, k.kamar_id, k.tipe, k.nilai, k.persen::text, k.plafon_persen::text, \
-                k.masa_tenggang, k.nominal::int, k.tanggal, k.berlaku_dari::text, \
+                k.masa_tenggang, k.nominal::bigint, k.tanggal, k.berlaku_dari::text, \
                 (SELECT nomor FROM kamar WHERE id = k.kamar_id), k.dibuat_pada::text \
          FROM kebijakan_kos k WHERE {syarat} ORDER BY k.berlaku_dari DESC, k.id DESC"
     );
@@ -170,26 +170,26 @@ pub async fn kebijakan_index(
     let riwayat = sql.fetch_all(&state.db).await.map_err(galat_server)?;
 
     let data: Vec<Value> = riwayat.iter().map(kebijakan_json).collect();
-    // Berlaku per tipe: baris terakhir per tipe yang berlaku_pada tanggal itu.
+    // Berlaku per tipe: baris khusus kamar menang atas global (sama dengan
+    // tagihan.rs::kebijakan_berlaku), lalu yang paling baru di antara
+    // kelompoknya. Tanpa kamar_id hanya baris global yang berlaku.
     let berlaku_rows: Vec<BarisKebijakan> = sqlx::query_as::<_, BarisKebijakan>(
-        "SELECT DISTINCT ON (k.tipe) k.id, k.kamar_id, k.tipe, k.nilai, k.persen::text, k.plafon_persen::text, \
-                k.masa_tenggang, k.nominal::int, k.tanggal, k.berlaku_dari::text, \
+        "SELECT k.id, k.kamar_id, k.tipe, k.nilai, k.persen::text, k.plafon_persen::text, \
+                k.masa_tenggang, k.nominal::bigint, k.tanggal, k.berlaku_dari::text, \
                 (SELECT nomor FROM kamar WHERE id = k.kamar_id), k.dibuat_pada::text \
          FROM kebijakan_kos k \
-         WHERE k.berlaku_dari <= $1::date AND (k.kamar_id IS NULL OR k.kamar_id = COALESCE($2, k.kamar_id)) \
-         ORDER BY k.tipe, k.berlaku_dari DESC, k.id DESC",
+         WHERE k.berlaku_dari <= $1::date AND (k.kamar_id IS NULL OR k.kamar_id = $2) \
+         ORDER BY k.tipe, k.kamar_id IS NULL ASC, k.berlaku_dari DESC, k.id DESC",
     )
     .bind(&berlaku_pada)
     .bind(kamar_id)
     .fetch_all(&state.db)
     .await
-        .map_err(galat_server)?;
+    .map_err(galat_server)?;
 
     let mut berlaku = serde_json::Map::new();
     for tipe in pilihan::tipe_tersedia() {
-        let baris = berlaku_rows.iter().find(|r| r.2 == tipe && r.1.is_none());
-        let khusus = berlaku_rows.iter().find(|r| r.2 == tipe && r.1 == kamar_id);
-        let pilih = khusus.or(baris);
+        let pilih = berlaku_rows.iter().find(|r| r.2 == tipe);
         berlaku.insert(
             tipe.into(),
             pilih.map(kebijakan_json).unwrap_or(Value::Null),
@@ -231,9 +231,6 @@ pub async fn kebijakan_index(
         .map(|t| (t.to_string(), json!(pilihan::label_tipe(t))))
         .collect();
 
-    let bulan = &berlaku_pau(&berlaku_pada);
-    let _ = bulan;
-
     Ok((
         StatusCode::OK,
         Json(json!({
@@ -256,11 +253,6 @@ pub async fn kebijakan_index(
         })),
     )
         .into_response())
-}
-
-fn berlaku_pau(tanggal: &str) -> String {
-    // startOfMonth â€” dipakai meta.berlaku_pada
-    format!("{}-01", &tanggal[..7.min(tanggal.len())])
 }
 
 fn kebijakan_json(r: &BarisKebijakan) -> Value {
@@ -779,6 +771,18 @@ async fn validasi_kebijakan(
                 &format!("Kolom {k} wajib diisi untuk kebijakan ini."),
                 k,
             ));
+        }
+    }
+    // Kolom bulat yang wajib tidak boleh lolos sebagai string: cek rentang
+    // memakai as_i64() sehingga string akan melewati batas dan masuk NULL.
+    for k in ["masa_tenggang", "nominal", "tanggal"] {
+        if wajib.contains(&k)
+            && bodi
+                .get(k)
+                .map(|v| !v.is_null() && v.as_i64().is_none())
+                .unwrap_or(false)
+        {
+            return Err(galat_bidang(&format!("Kolom {k} harus berupa angka."), k));
         }
     }
     for k in [

@@ -629,3 +629,157 @@ async fn tunai_saya_milik_sendiri() {
     assert_eq!(json["meta"]["penerima_nama"], "Sari Pengelola");
     assert_eq!(json["meta"]["simulasi"], false);
 }
+
+/// Regresi #1: saat `batal` menunggu lock, pembayaran lain komit. SUM harus
+/// dibaca ulang setelah lock, bukan snapshot sebelum menunggu.
+#[tokio::test]
+async fn batal_menolak_setelah_pembayaran_komit_di_balik_lock() {
+    let Some(app) = app().await else {
+        eprintln!("skip");
+        return;
+    };
+    let Some(db) = pool().await else { return };
+    let t = token("pemilik@kos.test").await.unwrap();
+    let k = kontrak(&db).await;
+    let tanggal = tanggal_uji();
+    let (tagihan,): (i64,) = sqlx::query_as(
+        "INSERT INTO tagihan (kontrak_id, periode, pokok, jatuh_tempo, status, tarif_terpakai, \
+                terbit_pada, created_at, updated_at, kebijakan_terpakai) \
+         VALUES ($1, $2::date, 1500000, $2::date, 'belum_bayar', '{}'::json, now(), now(), now(), '{}'::jsonb) \
+         RETURNING id",
+    )
+    .bind(k)
+    .bind(&tanggal)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+
+    // Kunci tagihan lebih dulu, lalu biarkan handler batal menunggu di lock.
+    let mut kunci = db.begin().await.unwrap();
+    let _: (i64,) = sqlx::query_as("SELECT id FROM tagihan WHERE id = $1 FOR UPDATE")
+        .bind(tagihan)
+        .fetch_one(&mut *kunci)
+        .await
+        .unwrap();
+
+    let app_batal = app.clone();
+    let token_batal = t.clone();
+    let tugas = tokio::spawn(async move {
+        let req = Request::post(format!("/api/tagihan/{tagihan}/batal"))
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {token_batal}"))
+            .body(Body::from(
+                json!({ "alasan": "Uji balapan pembayaran" }).to_string(),
+            ))
+            .unwrap();
+        let res = app_batal.clone().oneshot(req).await.unwrap();
+        let status = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        let json: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        (status, json)
+    });
+
+    // Handler sudah memulai SELECT ... FOR UPDATE dan menunggu; snapshot-nya
+    // diambil sekarang, sebelum pembayaran ini komit.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    sqlx::query(
+        "INSERT INTO pembayaran (tagihan_id, jumlah, metode, sumber, referensi, dicatat_oleh, \
+                diterima_oleh, tanggal_pembayaran, created_at) \
+         VALUES ($1, 500000, 'tunai', 'dicatat_pemilik', 'UJI-BATAL', 1, 1, $2::date, now())",
+    )
+    .bind(tagihan)
+    .bind(&tanggal)
+    .execute(&mut *kunci)
+    .await
+    .unwrap();
+    kunci.commit().await.unwrap();
+
+    let (status, json) = tugas.await.unwrap();
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{json}");
+    assert!(
+        json["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("sudah menerima pembayaran"),
+        "{json}"
+    );
+    let status_db: String = sqlx::query_scalar("SELECT status FROM tagihan WHERE id = $1")
+        .bind(tagihan)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_ne!(status_db, "dibatalkan");
+}
+
+/// Regresi #9: hari-kamar unik, kontrak `dipesan` tidak dihitung.
+#[tokio::test]
+async fn rekap_hunian_menghitung_hari_kamar_unik() {
+    let Some(mut app) = app().await else {
+        eprintln!("skip");
+        return;
+    };
+    let Some(db) = pool().await else { return };
+    let t = token("pemilik@kos.test").await.unwrap();
+    let hari = tanggal_uji();
+    let d = chrono::NaiveDate::parse_from_str(&hari, "%Y-%m-%d").unwrap();
+    let sebelum = (d - chrono::Duration::days(2)).to_string();
+    let sesudah = (d + chrono::Duration::days(2)).to_string();
+    let penghuni: i64 = sqlx::query_scalar("SELECT id FROM penghuni ORDER BY id LIMIT 1")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+
+    let (k1,): (i64,) = sqlx::query_as(
+        "INSERT INTO kamar (nomor, status_huni, created_at, updated_at) \
+         VALUES ($1, 'terisi', now(), now()) RETURNING id",
+    )
+    .bind(format!("RH{}", acak()))
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    let (k2,): (i64,) = sqlx::query_as(
+        "INSERT INTO kamar (nomor, status_huni, created_at, updated_at) \
+         VALUES ($1, 'dipesan', now(), now()) RETURNING id",
+    )
+    .bind(format!("RI{}", acak()))
+    .fetch_one(&db)
+    .await
+    .unwrap();
+
+    // Dua kontrak tumpang-tindih di kamar yang sama + satu kamar dipesan.
+    for (kamar, masuk, keluar, status) in [
+        (k1, sebelum.as_str(), hari.as_str(), "selesai"),
+        (k1, hari.as_str(), sesudah.as_str(), "aktif"),
+        (k2, hari.as_str(), hari.as_str(), "dipesan"),
+    ] {
+        sqlx::query(
+            "INSERT INTO kontrak (kamar_id, penghuni_id, tgl_masuk, tgl_keluar, tarif_awal, \
+                    status, created_at, updated_at) \
+             VALUES ($1, $2, $3::date, $4::date, 1500000, $5, now(), now())",
+        )
+        .bind(kamar)
+        .bind(penghuni)
+        .bind(masuk)
+        .bind(keluar)
+        .bind(status)
+        .execute(&db)
+        .await
+        .unwrap();
+    }
+
+    let (status, json) = get(
+        &mut app,
+        &t,
+        &format!("/api/rekap?dari={hari}&sampai={hari}"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    assert_eq!(json["data"]["hunian"]["hari_terisi"], 1, "{json}");
+    assert!(
+        json["data"]["hunian"]["occupancy_rate"]
+            .as_f64()
+            .unwrap_or(0.0)
+            <= 100.0,
+        "{json}"
+    );
+}

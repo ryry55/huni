@@ -860,7 +860,8 @@ async fn terbitkan_satu(
     let (tagihan_id,): (i64,) = sqlx::query_as(
         "INSERT INTO tagihan (kontrak_id, periode, pokok, jatuh_tempo, status, \
                 tarif_terpakai, kebijakan_terpakai, terbit_pada, denda_dimaafkan, created_at, updated_at) \
-         VALUES ($1, $2::date, $3, $4::date, $5, $6, $7, now(), 0, now(), now()) RETURNING id",
+         VALUES ($1, $2::date, $3, $4::date, $5, $6, $7, now() AT TIME ZONE 'Asia/Jakarta', 0, \
+                 now() AT TIME ZONE 'Asia/Jakarta', now() AT TIME ZONE 'Asia/Jakarta') RETURNING id",
     )
     .bind(kontrak_id)
     .bind(awal_periode.to_string())
@@ -974,6 +975,12 @@ pub async fn index(
         .find(|(k, _)| k == "per_page")
         .filter(|(_, v)| !v.is_empty())
         .map(|(_, v)| v.parse::<i64>());
+    if let Some(Err(_)) = per_page {
+        return Err(galat_bidang(
+            "per_page harus berupa bilangan bulat.",
+            "per_page",
+        ));
+    }
     if let Some(Ok(per_page)) = per_page {
         if !(1..=200).contains(&per_page) {
             return Err(galat_bidang(
@@ -1472,7 +1479,7 @@ async fn simpan_pembayaran(
     let (id,): (i64,) = sqlx::query_as(
         "INSERT INTO pembayaran (tagihan_id, jumlah, metode, sumber, referensi, \
                 dicatat_oleh, diterima_oleh, tanggal_pembayaran, catatan, created_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date, $9, now()) RETURNING id",
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date, $9, now() AT TIME ZONE 'Asia/Jakarta') RETURNING id",
     )
     .bind(p.tagihan_id)
     .bind(p.jumlah)
@@ -1495,7 +1502,7 @@ async fn tutup_transaksi(
     sqlx::query(
         "UPDATE transaksi_gateway SET status = 'dibayar', transaction_id = $1, \
                 transaction_status = $2, fraud_status = $3, dibayar_pada = $4::timestamp, \
-                updated_at = now() WHERE id = $5",
+                updated_at = now() WHERE id = $5 AND status <> 'dibayar'",
     )
     .bind(t.transaction_id)
     .bind(t.transaction_status)
@@ -1512,6 +1519,17 @@ pub(crate) async fn catat_pembayaran(
     p: CatatPembayaran<'_>,
 ) -> Result<PembayaranDicatat, TolakanPembayaran> {
     let mut tx = state.db.begin().await.map_err(TolakanPembayaran::Gagal)?;
+    // Webhook settlement dan expire harus antre pada baris gateway yang sama
+    // dengan pencatatan uang. Tanpa ini expire dapat menyelip setelah cabang
+    // "tagihan sudah lunas" rollback, tetapi sebelum fallback menandai gateway.
+    if let Some(t) = &p.transaksi {
+        sqlx::query("SELECT id FROM transaksi_gateway WHERE id = $1 FOR UPDATE")
+            .bind(t.id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(TolakanPembayaran::Gagal)?
+            .ok_or(TolakanPembayaran::TidakDitemukan)?;
+    }
     // Baca ulang dengan kunci: dua pembayaran bersamaan sama-sama membaca
     // sisa lama tanpa ini. FOR UPDATE OF t hanya baris tagihan, bukan join.
     let terkunci: Option<(String, i64, Option<String>)> = sqlx::query_as(
@@ -1611,9 +1629,21 @@ pub(crate) async fn catat_pembayaran(
     };
     let sisa = total - dibayar;
     if sisa <= 0 {
+        if let Some(t) = &p.transaksi {
+            tutup_transaksi(&mut tx, t)
+                .await
+                .map_err(TolakanPembayaran::Gagal)?;
+            tx.commit().await.map_err(TolakanPembayaran::Gagal)?;
+        }
         return Err(TolakanPembayaran::Lunas(dibayar));
     }
     if p.jumlah > sisa {
+        if let Some(t) = &p.transaksi {
+            tutup_transaksi(&mut tx, t)
+                .await
+                .map_err(TolakanPembayaran::Gagal)?;
+            tx.commit().await.map_err(TolakanPembayaran::Gagal)?;
+        }
         return Err(TolakanPembayaran::MelebihiSisa {
             jumlah: p.jumlah,
             sisa,
@@ -1921,20 +1951,28 @@ pub async fn batal(
     }
 
     let mut tx = state.db.begin().await.map_err(galat_server)?;
-    let terkunci: Option<(String, i64)> = sqlx::query_as(
-        "SELECT t.status, COALESCE((SELECT SUM(jumlah) FROM pembayaran pm WHERE pm.tagihan_id = t.id), 0)::bigint \
-         FROM tagihan t WHERE t.id = $1 FOR UPDATE OF t",
-    )
-    .bind(id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(galat_server)?;
-    let Some((status, dibayar)) = terkunci else {
+    let terkunci: Option<(String,)> =
+        sqlx::query_as("SELECT status FROM tagihan WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(galat_server)?;
+    let Some((status,)) = terkunci else {
         return Err((
             StatusCode::NOT_FOUND,
             Json(json!({ "message": "Tagihan tidak ditemukan." })),
         ));
     };
+    // SUM dibaca SETELAH lock didapat, di statement terpisah: snapshot di
+    // dalam SELECT ... FOR UPDATE diambil sebelum lock menunggu (sama dengan
+    // catat_pembayaran di atas).
+    let dibayar: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(jumlah), 0)::bigint FROM pembayaran WHERE tagihan_id = $1",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(galat_server)?;
 
     if status == STATUS_DIBATALKAN {
         return Err(galat_bidang(

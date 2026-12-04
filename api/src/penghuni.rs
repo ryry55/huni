@@ -2,8 +2,8 @@
 //!
 //! Tidak ada medan `password` sejak T27: akun lahir dengan sandi acak 64
 //! karakter yang tidak diketahui siapa pun, penghuni menetapkan sandinya
-//! sendiri lewat tautan aktivasi 7-hari. Baris `token_akun` tertulis; email
-//! DITUNDA ke PR notifikasi (keputusan D9 PR #5) — `meta` sudah membentuknya.
+//! sendiri lewat tautan aktivasi 7-hari. Baris `token_akun` tertulis dan email
+//! dikirim setelah commit bila SMTP dikonfigurasi.
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -12,6 +12,7 @@ use axum::response::IntoResponse;
 use serde_json::{Value, json};
 
 use crate::AppState;
+use crate::email;
 use crate::fasilitas::{catat_entitas, galat_bidang, galat_server};
 use crate::pengguna::{Pengguna, peran, wewenang};
 
@@ -118,7 +119,7 @@ fn validasi(bodi: &Value) -> Result<HasilValidasi, (StatusCode, Json<Value>)> {
     }
     let email = bodi["email"]
         .as_str()
-        .map(|s| s.trim().to_string())
+        .map(|s| s.trim().to_lowercase())
         .unwrap_or_default();
     if email.is_empty() {
         return Err(galat_bidang(
@@ -163,7 +164,7 @@ pub async fn simpan(
 
     // Pre-check (pola PR #5): email dipakai akun lain — users punya unique
     // sendiri, dan menunggu 23505 di sini hanya menghasilkan 500.
-    let dipakai: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE email = $1")
+    let dipakai: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE lower(email) = $1")
         .bind(&email)
         .fetch_optional(&state.db)
         .await
@@ -200,7 +201,7 @@ pub async fn simpan(
     .map_err(galat_server)?;
 
     // Baris tautan: token_hash dari token mentah acak — mentahnya tidak
-    // disimpan di mana pun (kirim email menyusul di PR notifikasi).
+    // disimpan di mana pun; token mentah dikirim setelah commit.
     let token_mentah = token_acak();
     let (user_id,): (i64,) = sqlx::query_as("SELECT id FROM users WHERE penghuni_id = $1")
         .bind(id)
@@ -231,12 +232,14 @@ pub async fn simpan(
     .await?;
     tx.commit().await.map_err(galat_server)?;
 
+    let terkirim = email::kirim_tautan(&email, &nama, "aktivasi", &token_mentah).await;
+
     Ok((
         StatusCode::CREATED,
         Json(json!({
             "data": { "id": id, "nama": nama, "email": email, "no_hp": no_hp,
                        "sudah_aktif": false, "kontrak_aktif": null },
-            "meta": { "tautan_aktivasi_terkirim": false, "email": email }
+             "meta": { "tautan_aktivasi_terkirim": terkirim, "email": email }
         })),
     ))
 }
@@ -251,8 +254,8 @@ pub async fn ubah(
     wewenang(&state, &pengguna, "kelola_penghuni").await?;
     let (nama, email, no_hp) = validasi(&bodi)?;
 
-    let (nama_lama, no_hp_lama, email_lama): (String, Option<String>, Option<String>) =
-        sqlx::query_as("SELECT nama, no_hp, email FROM penghuni WHERE id = $1")
+    let (nama_lama, no_hp_lama): (String, Option<String>) =
+        sqlx::query_as("SELECT nama, no_hp FROM penghuni WHERE id = $1")
             .bind(id)
             .fetch_optional(&state.db)
             .await
@@ -271,7 +274,7 @@ pub async fn ubah(
     .unwrap_or((None, None, false));
 
     if let (Some(ue), true) = (&user_email, aktif)
-        && email != *ue
+        && !email.eq_ignore_ascii_case(ue)
     {
         return Err((
             StatusCode::CONFLICT,
@@ -284,7 +287,7 @@ pub async fn ubah(
 
     // Pre-check email baru tidak dipakai akun LAIN.
     let dipakai: Option<i64> = sqlx::query_scalar(
-        "SELECT id FROM users WHERE email = $1 AND penghuni_id IS DISTINCT FROM $2",
+        "SELECT id FROM users WHERE lower(email) = $1 AND penghuni_id IS DISTINCT FROM $2",
     )
     .bind(&email)
     .bind(id)
@@ -326,8 +329,11 @@ pub async fn ubah(
     // Akun ikut disinkronkan; email berubah (akun belum aktif) = aktivasi
     // dibatalkan + semua sesi diputus + tautan baru.
     let mut email_berubah = false;
+    let mut token_mentah = None;
     if let Some(uid) = user_id {
-        email_berubah = user_email.as_deref() != Some(email.as_str());
+        email_berubah = !user_email
+            .as_deref()
+            .is_some_and(|lama| lama.eq_ignore_ascii_case(&email));
         sqlx::query("UPDATE users SET name = $1, email = $2, updated_at = now() WHERE id = $3")
             .bind(&nama)
             .bind(&email)
@@ -336,6 +342,13 @@ pub async fn ubah(
             .await
             .map_err(galat_server)?;
         if email_berubah {
+            let token = token_acak();
+            token_mentah = Some(token.clone());
+            sqlx::query("DELETE FROM token_akun WHERE user_id = $1")
+                .bind(uid)
+                .execute(&mut *tx)
+                .await
+                .map_err(galat_server)?;
             sqlx::query(
                 "UPDATE users SET email_verified_at = NULL, wajib_ganti_sandi = false WHERE id = $1",
             )
@@ -353,15 +366,18 @@ pub async fn ubah(
                  VALUES ($1, 'aktivasi', $2, now() + ($3::int * interval '1 day'), now())",
             )
             .bind(uid)
-            .bind(hash_sha256(&token_acak()))
+             .bind(hash_sha256(&token))
             .bind(HARI_TAUTAN)
             .execute(&mut *tx)
             .await
             .map_err(galat_server)?;
         }
     }
-    let _ = email_lama;
     tx.commit().await.map_err(galat_server)?;
+    let terkirim = match token_mentah {
+        Some(token) => email::kirim_tautan(&email, &nama, "aktivasi", &token).await,
+        None => false,
+    };
 
     let row: Option<BarisPenghuni> =
         sqlx::query_as(crate::sql_aman(format!("{SQL_PENGHUNI} WHERE p.id = $1")))
@@ -373,7 +389,7 @@ pub async fn ubah(
         StatusCode::OK,
         Json(json!({
             "data": row.map(|r| baris_json(&r)).unwrap_or(Value::Null),
-            "meta": { "tautan_aktivasi_terkirim": if email_berubah { json!(false) } else { Value::Null }, "email": email }
+            "meta": { "tautan_aktivasi_terkirim": if email_berubah { json!(terkirim) } else { Value::Null }, "email": email }
         })),
     ))
 }
@@ -385,8 +401,8 @@ pub async fn kirim_ulang_aktivasi(
     Path(id): Path<i64>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<Value>)> {
     wewenang(&state, &pengguna, "kelola_penghuni").await?;
-    let (user_id, user_email, aktif): (i64, String, bool) = sqlx::query_as(
-        "SELECT u.id, u.email, (u.email_verified_at IS NOT NULL) \
+    let (user_id, user_nama, user_email, aktif): (i64, String, String, bool) = sqlx::query_as(
+        "SELECT u.id, u.name, u.email, (u.email_verified_at IS NOT NULL) \
          FROM users u WHERE u.penghuni_id = $1",
     )
     .bind(id)
@@ -414,7 +430,8 @@ pub async fn kirim_ulang_aktivasi(
     }
 
     // Token lama yang belum dipakai dihapus lebih dulu (dua tautan aktif =
-    // dua kesempatan masuk), lalu token baru. Email menyusul (D9 PR #5).
+    // dua kesempatan masuk), lalu token baru. Email dikirim setelah commit.
+    let token_mentah = token_acak();
     let mut tx = state.db.begin().await.map_err(galat_server)?;
     sqlx::query(
         "DELETE FROM token_akun WHERE user_id = $1 AND jenis = 'aktivasi' AND dipakai_pada IS NULL",
@@ -428,18 +445,19 @@ pub async fn kirim_ulang_aktivasi(
          VALUES ($1, 'aktivasi', $2, now() + ($3::int * interval '1 day'), now())",
     )
     .bind(user_id)
-    .bind(hash_sha256(&token_acak()))
+    .bind(hash_sha256(&token_mentah))
     .bind(HARI_TAUTAN)
     .execute(&mut *tx)
     .await
     .map_err(galat_server)?;
     tx.commit().await.map_err(galat_server)?;
+    let terkirim = email::kirim_tautan(&user_email, &user_nama, "aktivasi", &token_mentah).await;
 
     Ok((
         StatusCode::OK,
         Json(json!({
             "data": { "pesan": "Tautan aktivasi dikirim ulang." },
-            "meta": { "tautan_aktivasi_terkirim": false, "email": user_email }
+            "meta": { "tautan_aktivasi_terkirim": terkirim, "email": user_email }
         })),
     ))
 }

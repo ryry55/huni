@@ -1,7 +1,8 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { sesi } from '../../sesi.js'
-import { rupiah, tanggal, pesanGalat } from '../../format.js'
+import { rupiah, pesanGalat } from '../../format.js'
+import { namaBulan } from '../../bagikan.js'
 import { simulasiTanggal } from '../../simulasi.js'
 import KendaliSimulasi from '../../komponen/KendaliSimulasi.vue'
 import KepalaHalaman from '../../komponen/ui/KepalaHalaman.vue'
@@ -206,7 +207,7 @@ async function unduhTunggakan() {
               <tr v-for="t in k.tagihan" :key="t.id">
                 <td><strong>{{ t.penghuni || '—' }}</strong></td>
                 <td>{{ t.kamar || '—' }}</td>
-                <td>{{ tanggal(t.periode) }}</td>
+                <td>{{ namaBulan(t.periode) }}</td>
                 <td class="kanan">{{ rupiah(t.pokok) }}</td>
                 <td class="kanan" :class="{ 'sel-denda': t.denda > 0 }">
                   {{ t.denda > 0 ? rupiah(t.denda) : '—' }}

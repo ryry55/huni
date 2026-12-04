@@ -158,6 +158,77 @@ async fn penghuni_buat_ubah_email_aktif_ditolak() {
 }
 
 #[tokio::test]
+async fn penghuni_ubah_email_legacy_case_insensitive() {
+    let Some(mut app) = app().await else {
+        eprintln!("skip");
+        return;
+    };
+    let Some(url) = std::env::var("DATABASE_URL").ok() else {
+        eprintln!("skip");
+        return;
+    };
+    let db = huni_api::buat_pool(&url).await;
+    let t = token("pemilik@kos.test").await.unwrap();
+    let (id, _email) = buat_penghuni(&mut app, &t, "Legacy Email").await;
+    let legacy = format!("Legacy{}@HUNI.TEST", acak());
+    sqlx::query("UPDATE penghuni SET email = $1 WHERE id = $2")
+        .bind(&legacy)
+        .bind(id)
+        .execute(&db)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE users SET email = $1 WHERE penghuni_id = $2")
+        .bind(&legacy)
+        .bind(id)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    let (status, json) = kirim(
+        &mut app,
+        Some(&t),
+        Request::put(format!("/api/penghuni/{id}"))
+            .header("content-type", "application/json")
+            .body(Body::from(
+                json!({ "nama": "Legacy Email", "email": legacy.to_lowercase() }).to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    assert_eq!(json["meta"]["tautan_aktivasi_terkirim"], Value::Null);
+    assert_eq!(json["data"]["email"], legacy.to_lowercase());
+
+    let (id_lain, _) = buat_penghuni(&mut app, &t, "Legacy Dupe").await;
+    let email_lain = format!("LegacyDupe{}@HUNI.TEST", acak());
+    sqlx::query("UPDATE penghuni SET email = $1 WHERE id = $2")
+        .bind(&email_lain)
+        .bind(id_lain)
+        .execute(&db)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE users SET email = $1 WHERE penghuni_id = $2")
+        .bind(&email_lain)
+        .bind(id_lain)
+        .execute(&db)
+        .await
+        .unwrap();
+    let (status, json) = kirim(
+        &mut app,
+        Some(&t),
+        Request::put(format!("/api/penghuni/{id}"))
+            .header("content-type", "application/json")
+            .body(Body::from(
+                json!({ "nama": "Legacy Email", "email": email_lain.to_lowercase() }).to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{json}");
+    assert_eq!(json["message"], "Email sudah dipakai akun lain.");
+}
+
+#[tokio::test]
 async fn kontrak_tarif_dari_riwayat_dan_akhiri() {
     let Some(mut app) = app().await else {
         eprintln!("skip");

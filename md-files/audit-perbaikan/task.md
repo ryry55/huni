@@ -1,137 +1,743 @@
-# PR — Perbaikan hasil audit menyeluruh (3 Des 2026)
+# PR — Perbaikan audit ulang (4 Des 2026, setelah PR #20)
 
-Status: **diimplementasi** di branch `perbaikan/audit` (satu PR, permintaan pemilik).
+Laporan audit pendahulu (dieksekusi penuh lewat PR #20): `md-files/audit-perbaikan/laporan-audit.md`.
+Status: **diimplementasi** di branch `perbaikan/audit-2` (4 Des 2026). Catatan
+eksekusi & penyimpangan dari spesifikasi ada di bagian akhir dokumen. Dokumen ini spesifikasi lengkap bagi siapa pun
+(manusia/agen) yang mengeksekusinya. Audit ulang dilakukan report-only dengan
+membaca ulang seluruh kode; 20 temuan di bawah sudah di-spot-check manual di
+repo (semua nomor baris diverifikasi terhadap `main` = `358f9e2`, tree bersih).
+**Audit ketiga** (4 Des 2026, setelah `c1901ff`; report-only) menambah 4
+temuan baru K1–K4 — spesifikasi lengkapnya di bagian "Audit ketiga" di
+akhir dokumen.
 
-Audit menyeluruh 3 Des 2026 (report-only) menemukan 14 hal pada API, E2E, CI,
-plus satu temuan web (`vite` bind semua antarmuka). PR ini menutup semuanya
-tanpa mengubah bentuk respons atau pesan validasi Laravel — paritas tetap.
+**Cara membaca tiap temuan:** setiap item punya (a) lokasi file+baris,
+(b) kode saat ini, (c) skenario gagal yang konkret, (d) perbaikan terkecil.
+Jangan "berimprovisasi" melampaui (d) — perbaikan lebih besar dari yang
+diminta justru berisiko. Kalau realita kode sudah berbeda dari (b), baca dulu
+konteksnya; jangan asal tempel.
 
-## Daftar perbaikan
+## Aturan tetap (berlaku untuk SEMUA perbaikan)
 
-### Jalur uang & keamanan
+1. **Paritas verbatim Laravel.** Bentuk respons dan pesan validasi tidak
+   boleh berubah kecuali temuan secara eksplisit menyuruh mengubahnya
+   (mis. #10 menambah 422 yang Laravel punya). Pesan baru harus mengikuti
+   gaya kalimat yang sudah dipakai modulnya.
+2. **Jangan ubah tes agar aplikasi lolos** ("petunjuk-cocok"). KeGagalan E2E
+   ditriase: salah aplikasi → perbaiki aplikasi; salah tes → hanya boleh
+   diubah kalau tesnya memang keliru secara spesifikasi.
+3. **Gate sebelum selesai:** `cargo fmt --check`, `cargo clippy --D warnings`,
+   seluruh tes API + tes web hijau. Tes API perlu
+   `DATABASE_URL=postgres://huni:huni@localhost:5433/huni_test` + `APP_KEY`.
+4. Commit author: `ryry555 <ryry555@users.noreply.github.com>`.
+5. **PERINGATAN ZONA WAKTU (#5):** JANGAN menyetel `TimeZone=Asia/Jakarta`
+   di pool sqlx. `iso()` di `tagihan.rs:357` menambah +7 ke kolom
+   timestamptz; mengubah TZ sesi akan menggeser ganda
+   `dibatalkan_pada`/`denda_dimaafkan_pada`. Perbaikan yang aman hanya
+   `now() AT TIME ZONE 'Asia/Jakarta'` pada insert ke kolom naive.
 
-1. **`HUNI_LAMPIRAN_KUNCI` tidak lagi punya nilai cadangan publik.** Kunci HMAC
-   kosong → 503 `"Endpoint lampiran belum dikonfigurasi. Setel HUNI_LAMPIRAN_KUNCI."`
-   (pola `CRON_SECRET`). `hitung_sig`/`url_lampiran` kini fallible; tes unit
-   membuktikan penolakannya.
-2. **Satu jam WIB.** `tagihan::hari_ini()` mengembalikan tanggal Asia/Jakarta;
-   salinan pribadi `hari_ini_wib()` di gateway/pembayaran/portal/tunggakan dan
-   `Local::now()` di kontrak (2 titik) dihapus — semua memakai satu sumber.
-3. **Token login kedaluwarsa.** Login menulis `expires_at = now() + 30 hari`;
-   extractor menolak token lewat masa berlaku. Tes: token yang sudah lewat → 401.
-4. **Limiter login tidak bocor.** Antrean kosong dibuang dari peta; saat peta
-   >4096 kunci, entri yang seluruh kegagalannya sudah basi (1 jam) disapu.
+## Struktur PR yang disarankan
 
-### E2E & operasional
+- **Batch 1 (satu PR):** temuan #1–#9 — semua jalur uang + gate deploy.
+  Wajib disertai tes regresi untuk #1 dan #2 (lihat bagian Tes).
+- **Batch 2 (satu PR):** #10–#20 termasuk perapian tes.
 
-5. **`seed.sql` bergerbang.** `DO $$ ... RAISE EXCEPTION` kecuali nama database
-   mengandung `test|demo|e2e` — menolak database produksi.
-6. **Suite E2E bisa jalan.** Tangkapan layar ke `tests-e2e/tangkapan/` (dibuat
-   rekursif, gitignored); pemanggil langsung memakai `simpanTangkapan()`.
-7. **SPA punya jalur deploy.** Job `web` di `deploy.yml` membangun
-   `web/Dockerfile` sebagai gerbang; README menyatakan deploy SPA masih manual.
-8. **Aksi & izin CI.** Bump Dependabot `checkout` 7.0.1 dan `setup-node` 7.1.0
-   dibawa ke PR ini; `permissions: contents: read` di tiga workflow.
-9. **Deploy tidak senyap.** `$GITHUB_STEP_SUMMARY` mencatat alasan saat
-   `VERCEL_TOKEN` kosong.
-10. **`X-Forwarded-For` tidak dipercaya buta.** Hanya dibaca bila
-    `HUNI_PERCAYA_PROXY` diset (produksi di belakang Vercel wajib menyetelnya).
-    Tanpa env: IP dicatat "lokal" (perilaku Laravel TrustProxies default).
-11. **Satu client HTTP.** `reqwest::Client` statis (`LazyLock`) di gateway,
-    bukan satu pool+TLS baru per klik bayar-daring.
-12. **Ekspor mati dihapus** dari `_cdp.mjs`: `teksCocok`, `bersihkanSurat`,
-    `lapor`, `langkahModul`, `selesaiModul` (nol pemakai di 35 skrip).
-13. **`cargo-audit` tidak dipasang ulang tiap Senin.** `audit.yml` memakai
-    `Swatinem/rust-cache` (sudah dipin di `ci.yml`); install hanya bila binary
-    tidak ada di cache.
-14. **README E2E versi repo ini.** Prasyarat: API + web + database uji ber-seed
-    + Chrome CDP + Mailpit — bukan `periksa.ps1`/`migrate:fresh`/compose Laravel.
-15. **Vite tidak bind semua antarmuka secara bawaan.** Default `localhost`;
-    demo LAN lewat `VITE_HOST=0.0.0.0`.
+---
 
-## Aturan tetap
+## Batch 1 — jalur uang & gate deploy
 
-- Pesan respons/validasi verbatim Laravel — tidak ada perubahan bentuk JSON.
-- `cargo fmt --check`, `clippy -D warnings`, seluruh tes API + 19 tes web hijau.
-- E2E: semua skrip dijalankan; kegagalan ditriase (skrip surat gagal karena
-  SMTP belum ada — D9 `akun.rs`), bukan dipetunjuk-cocokkan.
+### #1 `batal` masih balapan uang (SUM di dalam SELECT yang mengunci)
 
-## Verifikasi
+- Lokasi: `api/src/tagihan.rs:1924-1927`
+- Kode:
+  ```rust
+  let terkunci: Option<(String, i64)> = sqlx::query_as(
+      "SELECT t.status, COALESCE((SELECT SUM(jumlah) FROM pembayaran pm WHERE pm.tagihan_id = t.id), 0)::bigint \
+       FROM tagihan t WHERE t.id = $1 FOR UPDATE OF t",
+  )
+  ```
+- Salah karena: di READ COMMITTED, subquery SUM memakai snapshot statement
+  yang diambil SEBELUM `FOR UPDATE` menunggu lock. Kalau pembayaran lain
+  komit saat `batal` menunggu lock, `batal` re-evaluasi baris tagihan tapi
+  SUM masih snapshot lama (= 0) → penjaga `dibayar != 0` di baris 1946
+  lolos → tagihan `dibatalkan` padahal ada Rp 500.000 di dalamnya.
+  Ini persis kelas bug yang sudah diperbaiki di `catat_pembayaran`
+  (komentar di `tagihan.rs:1528-1530` menjelaskannya).
+- Perbaikan: setelah lock didapat, baca ulang SUM di **statement terpisah**
+  di dalam tx yang sama — salin pola `tagihan.rs:1532-1537`:
+  ```rust
+  // setelah fetch_optional FOR UPDATE yang sekarang mengembalikan hanya status:
+  let dibayar: i64 = sqlx::query_scalar(
+      "SELECT COALESCE(SUM(jumlah), 0)::bigint FROM pembayaran WHERE tagihan_id = $1",
+  )
+  .bind(id)
+  .fetch_one(&mut *tx)
+  .await
+  .map_err(galat_server)?;
+  ```
+  (SELECT locking boleh tetap mengembalikan status; yang penting SUM tidak
+  lagi berada di statement yang sama dengan `FOR UPDATE`.)
+- Tes regresi (WAJIB): lihat bagian Tes di bawah.
 
-- Tes baru: kunci lampiran kosong → 503; token kedaluwarsa → 401; perilaku
-  limiter dan jam WIB tercakup tes yang ada.
-- E2E lokal dijalankan pada stack: database uji ber-seed + API + Vite (proxy
-  same-origin) + Chrome CDP + Mailpit.
+### #2 Webhook Midtrans menelan galat DB → balas 200 "diabaikan"
 
-## Hasil verifikasi E2E (4 Des 2026)
+- Lokasi: `api/src/gateway.rs:390-392`
+- Kode: `.fetch_optional(&state.db).await.ok().flatten()` pada pencarian
+  tagihan berdasarkan `order_id`.
+- Salah karena: DB sempat tumbang saat notifikasi settlement datang →
+  `Err` diubah `.ok()` jadi `None` → handler membalas
+  `diabaikan("order_id tidak dikenal")` dengan **HTTP 200** → Midtrans
+  berhenti mencoba ulang → uang sudah terpotong tapi tagihan tetap belum
+  lunas dan tidak ada jejak. Uang bisa hilang diam-diam.
+- Perbaikan (satu baris):
+  `.await.map_err(|_| galat_server_value())?` — atau bentuk `galat_server`
+  yang dipakai modul gateway — pastikan Err → HTTP 500 supaya Midtrans
+  retry. JANGAN mengubah jalur `None` (order memang tak dikenal → 200
+  "diabaikan" tetap benar).
 
-Setiap skrip diawali reset skema + seed dan proses API baru; profil browser
-dibersihkan (localStorage/simulasi) antar-skrip.
+### #3 Usulan kedaluwarsa tetap bisa disetujui
 
-- **Lulus penuh (26 skrip):** t1–t7, t18, t19, t20, aksesibilitas,
-  anniversary, fase35, kerusakan, nama-kos, perangkat, api-skeleton,
-  balapan-t4, balapan-t5, galat-muat, kartu-tabel, pembalik, qris,
-  tata-letak, tiga-peran — dan **uji-pwa 26/26** terhadap `vite preview`
-  (service worker hanya ada di build produksi).
-- **Terhenti di kotak surat (8 skrip):** asap, r3, t9, t24, t25, t26, t27,
-  t28. Seluruh langkah sebelum email lulus; aktivasi akun butuh SMTP yang
-  belum diimplementasikan (D9). Bukan regresi kode.
-- **Sebagian (1 skrip):** uji-proxy 3/5 — pemeriksaan pembatas IP lulus;
-  dua pemeriksaan membaca log lewat `docker compose logs`, infrastruktur yang
-  tidak ada di repo ini (API Rust juga belum menulis entri `permintaan.gagal`
-  ala Laravel). Dicatat sebagai utang lingkungan.
-- **CI smoke** (`uji-api-skeleton`) lolos lokal terhadap seed baru setelah
-  ekspektasi `hari_denda` diselaraskan dengan R-03 (tenggang 7 → 3 hari
-  denda dari 10 hari terlambat).
+- Lokasi: `api/src/usulan.rs:191` (cek hanya `u.3 != "menunggu"`), query
+  FOR UPDATE di `usulan.rs:172-178`.
+- Salah karena: kedaluwarsa (batas 7 hari, `HARI_KEDALUWARSA` baris 19)
+  hanya dipakai sebagai filter daftar (`usulan.rs:47-51`), tidak dicek saat
+  `putuskan`. Usulan tarif 8 hari tua → pemilik klik Setujui → tetap
+  diterapkan dan menulis `tarif_sewja`. Komentar modul (baris 160-161)
+  menjanjikan kedaluwarsa ditolak saat keputusan.
+- Perbaikan: di dalam tx, setelah cek status, tambahkan:
+  baca `kedaluwarsa_pada` (sudah ada di SELECT), bandingkan dengan `now()`;
+  lewat → 409 dengan pesan gaya modul ini, mis.
+  `"Usulan ini sudah kedaluwarsa (lewat 7 hari). Minta pengelola mengajukan ulang."`
+  Sesuaikan kalimat dengan gaya pesan 409 yang sudah ada (lihat pesan
+  "Usulan ini sudah diputuskan." baris 194). Kedaluwarsa dibanding `now()`
+  di sisi DB (bandingkan `u.kedaluwarsa_pada < now()` di query atau parse
+  teksnya — pilih yang paling sedikit kode).
 
-## Temuan saat suite E2E dijalankan (ditriase, bukan dipetunjuk-cocok)
+### #4 Layar kebijakan menampilkan kebijakan yang BEDA dengan yang diterapkan tagihan
 
-Menjalankan seluruh skrip menemukan empat beda nyata; yang diperbaiki adalah
-aplikasi/harness, bukan tesnya:
+- Lokasi: `api/src/tarif.rs:174-186` (`berlaku_rows`).
+- Salah karena: `DISTINCT ON (k.tipe)` dengan `ORDER BY k.tipe,
+  k.berlaku_dari DESC, k.id DESC` membuat baris **terbaru menang, kamar-khusus
+  tidak diutamakan**. Sementara tagihan (`tagihan.rs:577`) mengurutkan
+  `kamar_id IS NULL ASC` — khusus menang dulu. Akibatnya:
+  denda global (persen, efektif Nov) + denda kamar 5 (nominal, efektif Okt)
+  → `GET /api/kebijakan?kamar_id=5` menampilkan persen, tagihan menerapkan
+  nominal. Layar dan tagihan tidak sinkron.
+- Perbaikan: tambahkan `k.kamar_id IS NULL ASC` sebagai kunci ORDER BY
+  pertama (sebelum `k.berlaku_dari DESC`):
+  ```sql
+  ORDER BY k.tipe, k.kamar_id IS NULL ASC, k.berlaku_dari DESC, k.id DESC
+  ```
+  Setelah itu logika `khusus.or(baris)` di `tarif.rs:190-192` menjadi
+  redundan — boleh disederhanakan menjadi `find(|r| r.2 == tipe)`, tapi
+  HATI-HATI: cabang `khusus` juga dipakai untuk `meta.kurang`. Verifikasi
+  dulu `meta.kurang` (`tarif.rs:199-201`): gerbang penerbitan
+  (`tagihan.rs` / `terbitkan_massal`) hanya menuntut tipe global; kalau
+  `kurang` ikut menghitung baris khusus sebagai "memenuhi", layar bilang
+  "lengkap" padahal penerbitan menolak. Pastikan `kurang`/`lengkap`
+  memakai kriteria yang sama dengan gerbang penerbitan (tiga tipe global:
+  satuan_sewa, jatuh_tempo, denda).
 
-1. **`GET /kebijakan meta.kurang` menghitung tipe opsional.** `tarif.rs`
-   melaporkan semua tipe, padahal gerbang penerbitan (`tagihan.rs`) dan audit
-   penyiapan (`audit.rs`) hanya menuntut tiga: satuan_sewa, jatuh_tempo,
-   denda. `pola_tagihan`/`tanggal_terbit` punya nilai cadangan (`billing.rs`).
-   Kini `kurang`/`lengkap` = tiga tipe itu.
-2. **Nama parameter URL lampiran.** Aplikasi memakai `exp`/`sig`, suite
-   menuntut `expires`/`signature` (bentuk `temporarySignedRoute` Laravel).
-   Diubah di `kerusakan.rs` — kontrak paritas menang atas catatan D3 lama.
-3. **Foto tidak punya URL di daftar laporan.** `index` pemilik dan
-   `index_penghuni` mengembalikan foto tanpa `url`, sehingga `<img :src>` di
-   portal tidak punya sumber. Kini setiap item diberi URL bertanda tangan.
-4. **Harness:** `uji-aksesibilitas` menghitung akar repo dua tingkat (warisan
-   `docs/uji/`), fixture `qris-uji.png` tidak ikut pindah (dibuat ulang dengan
-   segno), dan env E2E perlu `HUNI_PERCAYA_PROXY=1` serta `API_URL` lewat proxy
-   same-origin (API tidak punya CORS).
+### #5 Stempel waktu 7 jam melenceng bila TZ sesi Postgres bukan Asia/Jakarta
 
-Kegagalan yang memang lingkungan, bukan kode: skrip surat (`e2e-t25/t27/t28`
-dan alur aktivasi di `e2e-t9/t24/t26/asap/r3`) tidak bisa lulus sampai SMTP
-ada (D9), `uji-pwa` butuh build produksi (service worker), dan `uji-proxy`
-membaca log lewat `docker compose logs` yang tidak ada di repo ini.
+- Lokasi: insert `now()` ke kolom `timestamp without time zone`:
+  - `api/src/tagihan.rs:863` (`terbit_pada`/`created_at`, VALUES `..., now(), 0, now(), now()`)
+  - `api/src/tagihan.rs:1475` (`pembayaran.created_at`, VALUES `..., $9, now()`)
+  - `api/src/pembayaran.rs:609` (`verifikasi.created_at`)
+- Salah karena: Laravel menulis jam WIB (app TZ Asia/Jakarta) ke kolom naive;
+  Rust menulis `now()` = jam sesi DB (UTC di Postgres default), lalu lapisan
+  respons menstempel `+07:00` (`tagihan.rs:345-361` `iso()`,
+  `pembayaran.rs:62-65`, `tagihan.rs:482-484`). Hasil: verifikasi jam 10:00
+  WIB tersimpan 03:00 → respons `"T03:00:00+07:00"` (7 jam terlalu dini).
+  Gateway sudah benar (`wib_now()`); tiga titik ini belum.
+- **PERINGATAN (ulang):** JANGAN setel `TimeZone=Asia/Jakarta` di pool
+  (`lib.rs:70-76`) atau `PGTZ`. `iso()` menambah +7 ke kolom timestamptz
+  (`tagihan.rs:357`) — benar hanya bila TZ sesi = UTC; mengubah TZ akan
+  menggeser ganda `dibatalkan_pada`/`denda_dimaafkan_pada` (kolom
+  timestamptz yang di-update `now()` di `tagihan.rs:1958/2045` — biarkan
+  `now()` untuk kolom timestamptz, itu memang zona-agnostik).
+- Perbaikan: pada TIGA insert ke kolom naive itu saja, ganti
+  `now()` → `now() AT TIME ZONE 'Asia/Jakarta'`. Jangan sentuh `now()` di
+  UPDATE timestamptz (`tagihan.rs:887,1498,1638,1647,1958,2045`), di
+  `pengguna.rs:59` (token expiry — kedua sisi pakai `now()`, aman), atau di
+  gateway (sudah pakai `wib_now()`).
 
-### Temuan lanjutan dari putaran kedua (juga diperbaiki di aplikasi)
+### #6 Email kapital-vs-kecil: lupa sandi gagal diam + duplikat 500
 
-5. **`X-Simulasi-Tanggal` belum diimplementasi.** SPA dan suite sudah memakai
-   mode demo, tetapi API menulis `meta.simulasi: false` di semua respons.
-   Modul `simulasi.rs` menambahkan task-local + middleware: hanya aktif bila
-   `DEMO_MODE=1`, mengisi `meta.simulasi`/`tanggal_acuan`, dan mengirim
-   `X-Simulasi-Dipakai: true` serta `X-Tanggal-Sistem`. SPA kini mengirim
-   header itu di setiap permintaan lewat `sesi.panggil`.
-6. **Filter `/tagihan` 500.** `WHERE 1=1` diikuti syarat tanpa `AND`
-   (`syntax error at or near "t"`), sehingga semua daftar berfilter
-   (`kontrak_id`, `periode`) kosong — termasuk isolasi penghuni.
-7. **Seed demo tidak lengkap/keliru.** Dump hanya memuat 5 tabel; `fasilitas`
-   (6) dan `aturan_kos` (4) tidak ada, denda tersimpan 50%/tenggang 3
-   (padahal R-03 30%/7), dan `nama_kos` sudah terisi di tanggal yang sama
-   sehingga tidak bisa ditimpa suite. Seed diperbaiki.
-8. **Foto laporan di daftar kamar tanpa URL.** `kamar.rs` mengirim
-   `laporan_terbuka.foto` sebagai `[]`; kini lampiran sebenarnya diagregasi
-   dan diberi URL bertanda tangan seperti endpoint laporan.
-9. **Balapan pembayaran (uang).** `SUM(jumlah)` dihitung di dalam SELECT yang
-   sama dengan `FOR UPDATE`, sehingga snapshot-nya diambil sebelum lock
-   menunggu — dua pembayaran serentak sama-sama melihat nol dan keduanya
-   diterima. Jumlah kini dibaca di statement terpisah setelah lock didapat.
-10. **A11y:** `.galat-bidang` (galat per medan) belum ber-`role="alert"`.
-11. **Layar Kebijakan** menampilkan kode `tanggal_terbit` tanpa kalimat
-    "Tagihan terbit tanggal N tiap bulan".
+- Lokasi (exact-match, harus jadi `lower(email) = $1`):
+  - `api/src/akun.rs:131` — `SELECT id, email_verified_at IS NULL FROM users WHERE email = $1` (lupa sandi)
+  - `api/src/penghuni.rs:166` — pre-check duplikat
+  - `api/src/pengelola.rs:169` — pre-check duplikat
+- Salah karena: login memakai `lower(email) = $1` (case-insensitive),
+  tiga pencarian ini exact-match terhadap input yang sudah di-lowercase.
+  Akun tersimpan `Ali@x.com` → login sukses, "lupa sandi" balas 200 tapi
+  token tak pernah ditulis (terkunci selamanya). Buat penghuni `ALI@x.com`
+  saat `ali@x.com` sudah ada → pre-check lolos, constraint
+  `users_email_unique` kena → 500, bukan 422 "Email sudah dipakai".
+- Perbaikan: `WHERE lower(email) = $1` di tiga titik. Kalau insert
+  penghuni/pengelola menyimpan email dengan kapital apa adanya,
+  lowercase-kan saat simpan (agar `lower(email)` pencarian dan data
+  konsisten). Pesan 422 duplikat tetap verbatim seperti yang sudah ada.
+
+### #7 `bayar-daring`: tautan kedaluwarsa dipakai ulang + klik-ganda 500
+
+- Lokasi: `api/src/gateway.rs:183-213` (reuse) dan `240-252` (insert).
+- Salah karena:
+  (a) Baris `menunggu` yang punya `redirect_url` dikembalikan apa adanya
+  (`gateway.rs:192-204`) tanpa cek `kedaluwarsa_pada` — penghuni bayar lagi
+  61 menit kemudian → dapat 200 dengan tautan Snap yang sudah mati.
+  (b) Klik-ganda "bayar daring" → dua INSERT serentak; index parsial
+  `transaksi_gateway_satu_menunggu_per_tagihan` menangkap race dengan 23505,
+  tapi `map_err(galat_server)` → 500 "Kesalahan server" di SPA.
+- Perbaikan:
+  - (a) Sebelum mengembalikan reuse, bandingkan `kedaluwarsa_pada` dengan
+    `now()`. Lewat → jalankan DELETE yang sama dengan cabang tanpa-redirect
+    (`gateway.rs:208-212`), lalu jatuh ke pembuatan transaksi baru.
+    Bandingkan dalam bentuk yang sudah ada di baris (`kedaluwarsa::text`
+    sudah di-SELECT baris 184).
+  - (b) Petakan galat 23505 pada INSERT (`gateway.rs:250-252`) ke jalur
+    reuse: bila unique-violation (cek kode error sqlx `23505`, pola yang
+    sudah dipakai modul ini untuk `kode_unik` di webhook), re-SELECT baris
+    `menunggu` dan kembalikan 200 seperti jalur reuse — JANGAN balas
+    konflik, karena tautan pertama masih sah dan harus dipakai.
+
+### #8 Deploy jalan walaupun CI merah
+
+- Lokasi: `.github/workflows/deploy.yml:3-10` — `on: push: branches: [main]`,
+  tanpa `needs:`, tanpa cek status CI.
+- Salah karena: push yang merusak `cargo test`/vitest tetap membangun dan
+  deploy kontainer API ke produksi Vercel (`npx vercel deploy --prebuilt
+  --prod`).
+- Perbaikan (pilih satu, urut preferensi):
+  1. Pindahkan job deploy ke `ci.yml` sebagai job dengan
+     `needs: [api, web, security, smoke]` (sesuaikan nama job yang benar di
+     `ci.yml` — baca dulu).
+  2. Atau ubah `deploy.yml` memakai `workflow_run` (trigger saat CI di
+     `main` selesai sukses).
+  Perhatikan env yang sudah dipakai `deploy.yml` (mis. `VERCEL_TOKEN`,
+     `HUNI_LAMPIRAN_KUNCI`) harus ikut pindah. Saat `VERCEL_TOKEN` kosong,
+     job harus tetap skip dengan ringkasan `$GITHUB_STEP_SUMMARY` (perilaku
+     sekarang dipertahankan).
+
+### #9 Rekap hunian menghitung kontrak batal/tumpang-tindih → okupansi >100%
+
+- Lokasi: `api/src/pembayaran.rs:473-481`
+- Kode:
+  ```sql
+  SELECT tgl_masuk::text, tgl_keluar::text FROM kontrak \
+   WHERE tgl_masuk <= $1::date AND (tgl_keluar IS NULL OR tgl_keluar >= $2::date)
+  ```
+- Salah karena: tanpa filter status, kontrak `dibatalkan` (penghuni tidak
+  pernah masuk) tetap menyumbang rentang harinya; kontrak tumpang-tindih
+  untuk kamar sama double-count. `hari_terisi` bengkak, `occupancy_rate`
+  bisa >100%.
+- Perbaikan: tambahkan `AND status IN ('aktif', 'selesai')` (atau
+  `status <> 'dibatalkan'` — pilih yang konsisten dengan nilai enum status
+  kontrak di schema; cek dulu nilai yang sah).
+
+---
+
+## Batch 2 — sisanya
+
+### #10 `per_page=abc` di `/api/tagihan` diam-diam diabaikan → dump penuh
+
+- Lokasi: `api/src/tagihan.rs:972-983`
+- Salah karena: `Some(Err(_))` jatuh melewati `if let Some(Ok(..))` tanpa
+  galat → 200 + seluruh baris (dengan kueri denda per baris di
+  `muat_rincian`). `/api/pembayaran` (`pembayaran.rs:203-224`) menolak
+  input sama dengan 422 — pemutusan paritas; Laravel akan 422.
+- Perbaikan: `Some(Err(_))` → `galat_bidang("Jumlah per halaman harus
+  berupa angka.", "per_page")` — salin bentuk & kalimat dari pembayaran.rs
+  (sesuaikan hanya bila kalimatnya memang beda di sana).
+
+### #11 Balapan kontrak yang diketahui memproduksi 500, bukan 422
+
+- Lokasi: `api/src/kontrak.rs:240-252` (INSERT, `.map_err(galat_server)`),
+  index unik parsial `kontrak_satu_aktif_per_kamar`.
+- Salah karena: dua `POST /api/kontrak` serentak kamar sama → yang kalah
+  23505 → 500 "Kesalahan server.", alih-alih 422 "Kamar ini sudah punya
+  kontrak aktif…" (pesan pre-check yang sudah ada di modul ini — pakai
+  verbatim).
+- Perbaikan: deteksi 23505 pada INSERT, balas 422 dengan pesan pre-check
+  yang sama. (Pola serupa sudah ada di `tagihan.rs` untuk 23505 → 409.)
+
+### #12 Id fasilitas non-numerik diam-diam dibuang → semua fasilitas tercopot
+
+- Lokasi: `api/src/fasilitas.rs:268`
+- Kode: `Value::Array(a) => a.iter().filter_map(|v| v.as_i64()).collect(),`
+- Salah karena: `{"fasilitas":["abc"]}` → ids = `[]` → 200 dan seluruh
+  fasilitas kamar hilang tanpa peringatan.
+- Perbaikan: `ids.len() != a.len()` → 422
+  `"Ada fasilitas yang tidak dikenal."` (gaya galat_bidang modul fasilitas).
+
+### #13 Kolom numerik kebijakan dikirim sebagai string lolos validasi → NULL masuk DB
+
+- Lokasi: `api/src/tarif.rs:773-783` (cek kehadiran saja) + cek rentang
+  yang memakai `as_i64()`.
+- Salah karena: `{"tipe":"tanggal_terbit","nilai":"tanggal_tetap","tanggal":"5"}`
+  — `"5"` lolos cek kehadiran (`!v.is_null()`), `as_i64()` = None → cek
+  rentang 1–28 dilewati → string tidak di-bind → NULL di kolom `tanggal`.
+  Sama untuk `masa_tenggang`/`nominal`.
+- Perbaikan: untuk kolom wajib yang numerik: non-null tapi `as_i64() = None`
+  → 422 `"Kolom {k} harus berupa angka."` (gayakan kalimatnya dengan
+  galat_bidang yang ada). Cek dulu daftar kolom wajib per tipe di
+  `pilihan::kolom_wajib` supaya tidak salah menuntut numerik pada kolom
+  non-numerik (mis. `nilai` bertipe string enum).
+
+### #14 `tarif-berlaku` mengabaikan parameter `tanggal`-nya sendiri
+
+- Lokasi: `api/src/kamar.rs:91-126`
+- Salah karena: docstring menjanjikan "tarif yang berlaku pada tanggal itu
+  (or today)" tapi handler selalu memakai `CURRENT_DATE` di SQL-nya —
+  `?tanggal=2026-01-15` mengembalikan tarif masa kini. Pemanggil yang
+  menghitung histori salah semua.
+- Perbaikan: parse `tanggal` dari RawQuery (format YYYY-MM-DD, invalid →
+  422 gaya modul; kosong → default hari ini), bind sebagai `$1::date` di
+  WHERE pengganti `CURRENT_DATE`. Perhatikan handler mungkin memakai
+  `RawQuery` yang sudah ada di modul ini — ikuti pola parsing parameter
+  GET yang dipakai tetangganya (mis. `tarif.rs` `berlaku_pada`).
+
+### #15 Membaca sandi perangkat hanya butuh peran, bukan wewenang
+
+- Lokasi: `api/src/perangkat.rs:566-571` (GET `/perangkat/{id}/sandi`)
+- Salah karena: tulis (simpan/ubah/hapus) memeriksa wewenang
+  `kelola_kamar`; GET sandi hanya `peran pemilik|pengelola`. Pengelola yang
+  hanya diberi wewenang `catat_pembayaran` bisa membaca semua sandi
+  WiFi/CCTV/RFID plaintext — aturan yang modulnya sendiri tulis di baris 8.
+- Perbaikan: tambahkan pemeriksaan wewenang `kelola_kamar` yang sama
+  dengan endpoint tulis (salin pemanggilan `wewenang(...)` dari endpoint
+  simpan/ubah di file yang sama).
+
+### #16 `komponen-biaya` tanpa `kamar_id` membocorkan baris kamar lain secara acak
+
+- Lokasi: `api/src/tarif.rs:95-100`
+- Salah karena: `WHERE (kb.kamar_id IS NULL OR kb.kamar_id = COALESCE($1,
+  kb.kamar_id))` — saat `$1` NULL, `COALESCE` mengembalikan `kb.kamar_id`
+  sendiri → `kb.kamar_id = kb.kamar_id` selalu true → SEMUA baris kamar
+  ikut; `DISTINCT ON (nama)` lalu menciutkan: satu "listrik" acak (milik
+  kamar mana yang terakhir di ORDER BY) ditampilkan sebagai harga global.
+- Perbaikan: untuk cabang `(None, false)` (tanpa kamar_id, dengan
+  `berlaku_pada`), filter `kb.kamar_id IS NULL` saja — sama dengan cabang
+  `(None, true)`. Lihat struktur `match (kamar_id,
+  berlaku_pada_str.is_empty())` baris 92: cabang `(k, false)` saat `k` =
+  None dan saat `k` = Some sekarang digabung — pisahkan kasus None.
+
+### #17 Asersi uang E2E lolos pada regresi 1000× (substring match)
+
+- Lokasi: `tests-e2e/e2e-t9.mjs:215`; pola sama `tests-e2e/e2e-nama-kos.mjs:109,114`
+- Salah karena: `teksMemuat(teks, DENDA_DIHARAPKAN.toLocaleString('id-ID'))`
+  — `'Rp 15.000.000'.includes('15.000')` = true. Denda meledak 15rb → 15jt
+  tetap hijau.
+- Perbaikan: cocokkan angka dengan batas digit — mis. helper kecil yang
+  mengecek `teks` mengandung `rupiah(n)` dan TIDAK mengandung
+  `${rupiah(n)}0`… atau regex `/15\.000(?!\d)/` per angka; atau bandingkan
+  sel/teks eksak. Pastikan helper meng-handle `rupiah()` dari harness
+  (`Intl.NumberFormat` id-ID, 0 desimal). Ini perbaikan TES yang sah
+  (tesnya keliru lemah, bukan aplikasi yang berubah).
+
+### #18 Tanggal simulasi bocor antar-pengguna saat logout
+
+- Lokasi: `web/src/sesi.js:126-133` (`keluarLokal` hanya menghapus
+  `KUNCI_TOKEN` di baris 132)
+- Salah karena: `X-Simulasi-Tanggal` dikirim dari localStorage
+  (`kos.simulasiTanggal`, `web/src/simulasi.js:15`) di setiap permintaan
+  (`sesi.js:39`) untuk siapa pun yang login saat `DEMO_MODE=1`. Mode demo
+  browser bersama: pemilik set simulasi 30 Sep → logout → penghuni login →
+  denda dashboardnya dihitung dari tanggal pemilik.
+- Perbaikan (satu baris): di dalam `keluarLokal()`, panggil
+  `simulasiTanggal.bersihkan()` — `sesi.js` sudah mengimpor
+  `simulasiTanggal` (cek import di atas file). Setelah itu `sesi.js:156`
+  (jalur 401) otomatis ikut bersih karena memanggil `keluarLokal()`.
+
+### #19 Audit pembalik mencatat total pra-pembalikan basi
+
+- Lokasi: `api/src/pembayaran.rs:800-807` (`dibayar_sebelum` dari SUM dalam
+  SELECT yang mengunci) → ditulis ke `log_audit` baris 856.
+- Salah karena: kelas snapshot yang sama dengan #1 — bila pembayaran lain
+  komit saat pembalik menunggu lock, `nilai_lama.dibayar` bisa basi
+  (audit-only; uang aman karena status dihitung dari bacaan ulang
+  `dibayar_sesudah` baris 827).
+- Perbaikan: sama dengan #1 — baca ulang SUM di statement terpisah setelah
+  lock, SEBELUM insert audit, pakai nilai itu sebagai `dibayar_sebelum`.
+  Bacaan `dibayar_sesudah` pasca-insert tetap seperti sekarang.
+
+### #20 Batch kecil (masing-masing 1–5 baris)
+
+- `api/src/tarif.rs:234` + `261` — `berlaku_pau` tidak terpakai DAN
+  `&tanggal[..7]` panik pada input multibyte (`?berlaku_pada=éééé`
+  membunuh handler). Hapus keduanya. Hati-hati: `berlaku_pau` dipanggil
+  di baris 234 — pastikan penghapusan tidak meninggalkan kode mati lain.
+- `api/src/kerusakan.rs:313-319` — deskripsi laporan penghuni tanpa batas
+  2000 karakter (jalur pengelola punya) → salin ceknya (pesan verbatim
+  dari jalur pengelola).
+- `web/src/views/pemilik/AuditLogView.vue:123-135` dan
+  `PersetujuanView.vue:185-196` — `Intl.DateTimeFormat` tanpa
+  `timeZone` → tambahkan `timeZone: 'Asia/Jakarta'` (API sengaja
+  mengirim +07:00, `api/src/audit.rs:25-30`; tanpa ini jejak audit tampil
+  di zona penonton dan urutan kejadian bisa tampak terbalik).
+- `web/src/views/pemilik/RekeningView.vue:141` — `URL.createObjectURL`
+  tanpa revoke → simpan URL sebelumnya dan `URL.revokeObjectURL` saat
+  ganti/kosong foto QRIS (pola sudah ada di `sesi.js:247-259` dan
+  `GambarQris.vue`).
+- `web/src/kuitansi.js:144`,
+  `web/src/views/pemilik/komponen/PanelDetailTagihan.vue:500`,
+  `web/src/views/pemilik/TabelTagihan.vue:63`,
+  `web/src/views/pemilik/TunggukanView.vue:209` — periode ditampilkan
+  sebagai tanggal hari ("1 Sep 2026") padahal itu periode bulanan;
+  `web/src/bagikan.js:126-130` menjelaskan kenapa menyesatkan. Pakai
+  `namaBulan` seperti `DashboardPenghuni.vue:177-183` (ekspor dari
+  `bagikan.js` atau pindah ke `format.js` — ikuti struktur impor yang ada).
+- `api/src/kripto.rs:69` — komparasi MAC `eq_ignore_ascii_case`
+  (early-exit) → ganti fold konstan-waktu (pola `sama_waktu` di
+  `gateway.rs:84`).
+- `api/src/error.rs:36` — `ApiError::Internal` membuang galat sqlx tanpa
+  log → tambahkan `tracing::error!` (atau makro log yang dipakai repo)
+  sebelum respons 500. Jangan bocorkan detail galat ke respons.
+- `api/src/usulan.rs:287` — cabang 23505 mati (tidak ada constraint unik
+  di `usulan_perubahan`) → hapus cabangnya (jangan tambah constraint —
+  komentar baris 160 menjelaskan 23505 memang tidak menutup usulan).
+- `web/src/views/pemilik/KontrakView.vue:26,32` — dua computed identik
+  (`kamarKosong`/`kamarTerpilih`, sama-sama filter `status_huni ===
+  'kosong'`) → hapus satu, pakai satu untuk count (baris 125) dan
+  `<option>` (baris 148).
+- Duplikasi yang akan saling melenceng (rapikan HANYA bila batch 2
+  menyentuh file itu juga; jangan buat PR khusus): `konstan_sama` ≡
+  `sama_waktu`; `strval`+`selisih` dua salinan; `catat` (kamar) vs
+  `catat_entitas` (fasilitas); `format_rp` vs `tagihan::format_rp`;
+  `deteksi_mime` dua salinan.
+
+---
+
+## Tes yang wajib ditambah (batch 1)
+
+Semua di `api/tests` (pola: spawn app + DB uji `huni_test` di port 5433,
+lihat tes yang ada untuk boilerplate). Kesenjangan tajam yang sudah ada:
+balapan pembayaran tidak punya tes regresi cargo; `POST /tagihan/{id}/
+pembayaran` manual, `batal`, `maaf-denda`, kedaluwarsa usulan, presedensi
+kebijakan — semuanya tanpa tes.
+
+1. **#1 regresi balapan `batal`:** buat tagihan; jalankan dua task
+   `tokio::spawn` — satu `catat_pembayaran` (atau insert pembayaran lewat
+   jalur endpoint manual), satu `batal`; pastikan hasilnya: batal ditolak
+   422 (dibayar != 0) ATAU pembayaran masuk & tagihan tidak batal —
+   tergantung siapa yang dapat lock; yang TIDAK BOLEH: tagihan batal
+   dengan pembayaran tercatat. Cara deterministik yang lebih sederhana:
+   ambil lock tagihan lewat `BEGIN; SELECT ... FOR UPDATE` di koneksi lain
+   (tahan beberapa ms), insert pembayaran + commit, baru panggil `batal`
+   — `batal` harus menolak dengan pesan "sudah menerima pembayaran".
+2. **#2 regresi webhook:** sulit mensimulasikan DB tumbang; minimal tes
+   negatif: mon-mock tidak dimungkinkan → tulis tes unit pada fungsi
+   kecil hasil refactor (pisahkan pencarian tagihan jadi fn yang
+   mengembalikan `Result`, tes bahwa `Err` dari pool memetakan ke 500,
+   bukan 200 "diabaikan"). Kalau refactor lebih besar dari satu fungsi,
+   cukup ubah kode + komentar mengapa tidak dites — jangan paksa mock.
+3. **#10:** `GET /api/tagihan?per_page=abc` → 422, bidang `per_page`.
+4. **#3:** usulan dengan `kedaluwarsa_pada` di masa lalu (insert SQL) →
+   PUT putusan → 409.
+5. **#4:** kebijakan denda global berlaku Nov + denda kamar 5 nominal
+   berlaku Okt; `GET /api/kebijakan?kamar_id=5` harus mengembalikan yang
+   kamar 5 (nominal), bukan global terbaru.
+6. **#6:** user dengan email `Ali@x.com` (insert SQL kapital) →
+   lupa-sandi sukses 200 DAN baris token reset benar-benar tertulis.
+7. **#9:** kontrak dibatalkan (insert SQL status `dibatalkan`) → rekap
+   tidak menghitung hari kosongnya.
+
+## Verifikasi & catatan eksekusi
+
+- Setelah semua: `cargo fmt --check` + `cargo clippy --D warnings` +
+  seluruh tes API/web.
+- E2E lokal (stack: DB uji `huni_e2e` container `huni-test-db` port 5433,
+  API :8080, Vite :3000, CDP :9222, Mailpit :8025; runner
+  `C:\Users\ACER\AppData\Local\Temp\opencode\jalan-e2e.ps1`). 8 skrip email
+  (asap, r3, t9, t24–t28) tetap terhenti karena SMTP belum ada — itu
+  utang lingkungan (D9), BUKAN regresi; jangan "memperbaiki" tesnya.
+  `uji-proxy` 3/5 dan deploy Vercel skip karena env — status quo.
+- Skrip t9 (`tests-e2e/e2e-t9.mjs`) tercantum di atas sebagai terhenti
+  SMTP — setelah #17 diperbaiki tetap tidak bisa diverifikasi E2E lokal;
+  andalkan review + unit-ekuivalen (helper asersi bisa dites langsung di
+  Node: `assert(helper('Rp 15.000.000', 15000) === false)`).
+- Catat hasil eksekusi ke bagian "Verifikasi" file ini (tanggal, gate,
+  temuan saat suite dijalankan — ditriase, bukan dipetunjuk-cocok).
+
+## Hal yang SUDAH benar — jangan disentuh
+
+- `catat_pembayaran` (`tagihan.rs:1510-1537`): lock + SUM statement
+  terpisah — pola acuan untuk #1/#19.
+- Idempotensi & signature webhook, pengecekan `gross_amount`, transaksi
+  gagal tidak menurunkan status.
+- Token TTL 30 hari, sha256 at-rest, limiter login, `HUNI_PERCAYA_PROXY`.
+- Batas hari WIB (`hari_ini()` FixedOffset +07:00), matematika denda
+  integer-only, penerbitan massal + advisory lock, 23505 tagihan → 409.
+- URL lampiran bertanda tangan (`exp`/`sig`), tanpa XSS di SPA, tanpa SQL
+  injection (semua format! hanya i64/NaiveDate/konstanta).
+
+## Verifikasi & catatan eksekusi (4 Des 2026, branch `perbaikan/audit-2`)
+
+**Gate lokal:** `cargo fmt --check` bersih, `cargo clippy --all-targets -- -D
+warnings` bersih, seluruh tes API hijau (23 unit + 15 berkas integrasi), 19
+tes web hijau, `npm run lint` dan `npm run build` bersih.
+
+**Tes regresi yang ditambahkan:**
+- `api/tests/pembayaran.rs`: `batal_menolak_setelah_pembayaran_komit_di_balik_lock`
+  (#1, lock deterministik dari koneksi lain) dan
+  `rekap_hunian_menghitung_hari_kamar_unik` (#9).
+- `api/tests/tarif.rs`: `kebijakan_khusus_kamar_menang_atas_global_terbaru`
+  (#4), `usulan_kedaluwarsa_ditolak_saat_diputuskan` (#3).
+- `api/tests/akun.rs`: `lupa_sandi_menemukan_email_kapital` (#6).
+- `api/tests/skeleton.rs`: `per_page_bukan_angka_ditolak` (#10).
+- `api/src/gateway.rs`: unit test `galat_pencarian_transaksi_menjadi_500`
+  (#2, dipisah ke `galat_cari_transaksi` supaya bisa dites tanpa mematikan DB).
+
+**E2E lokal (stack `huni_e2e` + Chrome CDP + Mailpit):** skrip yang tersentuh
+dijalankan ulang dan lulus penuh — `e2e-nama-kos` 10/10, `uji-api-skeleton`
+semua, `uji-pembalik` 13/13, `uji-tiga-peran` 28/28, `e2e-perangkat` 22/22,
+`e2e-t2` 26/26, `e2e-t5` 22/22. Sisa 18 skrip non-email juga dijalankan ulang
+dan lulus penuh: t1, t3, t4, t6, t7, t18, t19, t20, aksesibilitas, anniversary,
+fase35, kerusakan, balapan-t4, balapan-t5, galat-muat, kartu-tabel, qris,
+tata-letak. Delapan skrip alur email tetap tidak bisa diverifikasi karena SMTP
+belum ada (utang D9 — bukan regresi, tes tidak diubah). `e2e-t9` juga terhalang
+SMTP; helper `teksMenyebutAngka` diverifikasi langsung di Node
+(`Rp 15.000` cocok 15000, `Rp 15.000.000` tidak cocok 15000).
+`uji-proxy` (membaca `docker compose logs`) dan `uji-pwa` (butuh build
+produksi + preview) tetap terkunci lingkungan, sama seperti sebelumnya.
+
+**Penyimpangan dari spesifikasi (diverifikasi ulang terhadap kode/schema):**
+- **#9:** schema `kontrak.status` hanya `aktif|selesai|dipesan` — tidak ada
+  `dibatalkan` seperti tertulis di spesifikasi. Perbaikan nyata: filter
+  `status IN ('aktif','selesai')` (kontrak `dipesan` belum dihuni) DAN
+  deduplikasi hari-kamar `(kamar_id, tanggal)` supaya kontrak tumpang-tindih
+  tidak membuat okupansi >100%. Tes disesuaikan (bukan "petunjuk-cocok").
+- **#20 `berlaku_pau`:** fungsi memang tidak terpakai; klaim panik multibyte
+  benar karena `[..7]` bisa memotong karakter. Fungsi dihapus.
+- **Temuan tambahan saat tes #4:** `kebijakan_kos.nominal::int` menghasilkan
+  INT4 yang tidak bisa di-decode ke `Option<i64>`; baru terlihat saat ada
+  kebijakan denda nominal. Diganti `::bigint` di kedua kueri `tarif.rs`.
+- **#5:** selain tiga insert yang disebut, insert baris pembalik
+  (`pembayaran.rs`, `created_at`) memakai kolom naive yang sama dan ikut
+  diperbaiki ke `now() AT TIME ZONE 'Asia/Jakarta'`. `now()` untuk kolom
+  timestamptz dan token expiry TIDAK disentuh.
+- **#8:** memakai opsi 2 (`workflow_run` completed dari CI), bukan memindah
+  job. Kedua job dijaga `event == 'push'`, `conclusion == 'success'`,
+  `head_branch == 'main'`, dan checkout memakai `workflow_run.head_sha`.
+- **#6:** email kini juga di-lowercase saat disimpan di jalur penghuni dan
+  pengelola, supaya `lower(email)` konsisten dengan data baru.
+- **Duplikasi #20:** `konstan_sama` (kerusakan) diganti `sama_waktu`
+  (gateway); `format_rp` kontrak memakai `tagihan::format_rp`; `catat` kamar
+  dilebur ke `fasilitas::catat_entitas` (batch 2 memang menyentuh `kamar.rs`
+  dan `fasilitas.rs`, jadi syarat "rapikan bila tersentuh" terpenuhi).
+  Duplikasi `strval`/`selisih` dan `deteksi_mime` sengaja tidak dilebur:
+  `deteksi_mime` kerusakan hanya menerima JPEG/PNG/WEBP sedangkan rekening
+  juga GIF/BMP — peleburan akan mengubah perilaku, bukan merapikan.
+
+---
+
+## Audit ketiga (4 Des 2026, setelah `c1901ff` — report-only)
+
+Fokus: diff dua commit perbaikan audit 2 (`c24e477`, `c1901ff`), jalur
+uang/auth/email, plus `cargo audit` pertama kali dijalankan lewat workflow
+`Audit` (dipicu manual — run 47336593695, **gagal**: lihat K1). Semua nomor
+baris di bawah diverifikasi terhadap head `c1901ff`, tree bersih. Temuan
+memakai awalan K supaya tidak tertukar dengan #1–#20 di atas. Aturan tetap
+di bagian atas dokumen berlaku juga di sini (paritas Laravel, jangan ubah
+tes agar lolos, gate fmt/clippy/tes, peringatan zona waktu #5).
+
+Rencana eksekusi: K1–K4 sekaligus ke branch `perbaikan/audit-2` (PR #21);
+K5 dirapikan hanya karena filenya memang tersentuh K3/K4. Saat audit
+dilakukan, keempat check CI PR #21 hijau (API, Web, Semgrep, Smoke) — PR
+tetap layak direview apa adanya; K1–K4 adalah laporan lanjutan, bukan
+pembatalan.
+
+### K1 (wajib) `cargo audit` merah: `libsqlite3-sys` 0.30.1 — RUSTSEC-2026-0459
+
+- Lokasi: `api/Cargo.lock` (baris ±1269).
+- Masalah: advisory medium 6.8 (CVE-2026-119375, SQLite). Crate ditarik
+  `sqlx-sqlite` — dependensi opsional `sqlx` yang tidak pernah
+  dikompilasi (hanya fitur `postgres` yang aktif di `Cargo.toml`), tapi
+  `cargo audit` memindai seluruh lockfile. Ada sejak commit skeleton
+  `522edf9` — bukan buatan PR #21. Workflow `Audit`
+  (`.github/workflows/audit.yml`, Senin 13:00 WIB) akan merah tiap pekan
+  sampai diperbaiki.
+- Perbaikan: `cargo update -p libsqlite3-sys` saja — dry-run
+  terverifikasi: 0.30.1 → 0.40.0, hanya 1 paket berubah, kompatibel.
+  Nol perubahan kode.
+- Warning audit lain (tidak menggagalkan CI; tanpa tindakan sekarang):
+  chrono 0.4.45 "unmaintained" (belum ada pengganti), humantime via
+  `object_store`, pin-project-lite 0.2.18 yanked.
+
+### K2 (wajib) `mulai` bayar-daring mem-DELETE transaksi kedaluwarsa → settlement nyaris bersamaan hilang
+
+- Lokasi: `api/src/gateway.rs:210-218` (cabang tautan mati pada reuse).
+- Kode saat ini:
+  ```rust
+  // Tautan mati atau sisa kegagalan parsial: tidak ada yang bisa
+  // membayarnya, dan ia menyita indeks satu-menunggu-per-tagihan.
+  // Buang, buat baru.
+  sqlx::query("DELETE FROM transaksi_gateway WHERE id = $1")
+  ```
+- Salah karena: penghuni membayar di detik terakhir (mis. menit ke-59),
+  lalu membuka halaman lagi di menit ke-61 → baris `menunggu` yang
+  kedaluwarsa di-DELETE → webhook settlement tiba beberapa detik
+  kemudian → `order_id tidak dikenal` (`gateway.rs:440`) → dibalas 200,
+  Midtrans berhenti mencoba ulang. Uang sudah dipotong Midtrans tapi
+  tidak pernah tercatat; tagihan tetap belum lunas, tanpa jejak.
+- Perbaikan terkecil: baris kedaluwarsa yang PUNYA `redirect_url`
+  di-UPDATE `status = 'kedaluwarsa'` (nilai sah di CHECK constraint
+  `0001_baseline.sql:1184`; status ini sudah dipakai jalur webhook
+  `expire` di `gateway.rs:472`), JANGAN DELETE. Partial index
+  `transaksi_gateway_satu_menunggu_per_tagihan` tetap terbebas karena
+  hanya menghitung `menunggu`. DELETE tetap untuk baris kedaluwarsa
+  tanpa redirect (sisa kegagalan parsial; tidak mungkin dibayar orang
+  lain) — tes existing `masih.is_none()` (`api/tests/gateway.rs:441-446`)
+  tidak boleh rusak. Sesuaikan komentar cabangnya supaya menjelaskan
+  kenapa baris ber-tautan disimpan, bukan dibuang (jejak uang untuk
+  settlement yang terlambat).
+- Kenapa jalur webhook TIDAK perlu diubah (diverifikasi terhadap
+  `c1901ff`): `catat_dibayar` idempoten hanya menolak
+  `status_trx == "dibayar"` (`gateway.rs:530`), dan `tutup_transaksi`
+  menutup dengan `WHERE ... status <> 'dibayar'` (`tagihan.rs:1505`) —
+  baris `kedaluwarsa` tetap ditemukan lewat `order_id`, uang tercatat,
+  status maju ke `dibayar`.
+- Tes regresi (WAJIB) di `api/tests/gateway.rs` (helper `buat_transaksi`
+  dan `notifikasi` sudah ada di berkas):
+  1. `buat_transaksi` dengan redirect, lalu `UPDATE ... SET
+     kedaluwarsa_pada = now() - interval '1 minute'` untuk baris itu.
+  2. POST `/bayar-daring` lagi → transaksi baru dibuat DAN baris lama
+     MASIH ADA berstatus `kedaluwarsa`.
+  3. POST webhook `notifikasi(order_id_lama, gross, "settlement", None)`
+     → 200 "Pembayaran tercatat." → pembayaran masuk tagihan dan
+     transaksi lama menjadi `dibayar`.
+
+### K3 (sebaiknya) perbandingan email `penghuni::ubah` masih case-sensitive
+
+- Lokasi (4 titik — semua yang tersisa; input email memang sudah
+  di-lowercase oleh `validasi`, `penghuni.rs:122` / `pengelola.rs:148`):
+  - `api/src/penghuni.rs:290` — pre-check duplikat, satu-satunya lookup
+    email yang belum ikut diperbaiki #6:
+    ```rust
+    "SELECT id FROM users WHERE email = $1 AND penghuni_id IS DISTINCT FROM $2",
+    ```
+  - `api/src/penghuni.rs:277` — gerbang 409 akun aktif: `email != *ue`.
+  - `api/src/penghuni.rs:334` — `email_berubah`:
+    `user_email.as_deref() != Some(email.as_str())`.
+  - `api/src/pengelola.rs:379` — `email_lama != masukan.email` (pola
+    `email_berubah` yang sama di modul pengelola).
+- Salah karena: kolom dibandingkan exact-match terhadap input yang sudah
+  di-lowercase. Data lama tersimpan kapital (`Ali@x.com`, persis skenario
+  tes `lupa_sandi_menemukan_email_kapital`) → pre-check lolos untuk email
+  yang sebenarnya sudah dipakai → dua akun beda kapital saja →
+  login/lupa-sandi (`lower(email)` + `fetch_one`) menemukan 2 baris →
+  500. Dua perbandingan teks kena kelas bug yang sama: akun tersimpan
+  `Ali@x.com`, pengelola kirim `ali@x.com` (email sama, hanya beda
+  kapital) → (a) 409 "Email akun yang sudah aktif tidak bisa diubah"
+  padahal emailnya tidak diubah; (b) `email_berubah` palsu → aktivasi
+  dibatalkan + tautan baru yang tidak pernah diminta.
+- Perbaikan: pre-check menjadi `WHERE lower(email) = $1 AND ...` (satu
+  kata; `$1` sudah lowercase). Tiga perbandingan teks (277, 334,
+  pengelola 379) dibuat case-insensitive dengan `eq_ignore_ascii_case` —
+  email tetap tersimpan lowercase dari input seperti sekarang.
+- Tes regresi: user tersimpan `Ali@x.com` (insert SQL kapital) →
+  (a) PUT penghuni dengan `ali@x.com` → 200, `tautan_aktivasi_terkirim`
+  null (email tidak dianggap berubah), akun tersimpan lowercase;
+  (b) user lain `Budi@x.com` → PUT penghuni dengan `budi@x.com` → 422
+  "Email sudah dipakai akun lain."
+
+### K4 (sebaiknya) SMTP tanpa timeout eksplisit
+
+- Lokasi: `api/src/email.rs:94` (`let mut builder = builder.port(port);`).
+- Salah karena: lettre ber-default 60 detik per perintah SMTP; hasil
+  pengiriman ditunggu inline (masuk `tautan_aktivasi_terkirim` di
+  respons). Server SMTP macet → POST/PUT penghuni dan `lupa-sandi`
+  menggantung sampai menit-menit per email.
+- Perbaikan: satu baris —
+  `let mut builder = builder.port(port).timeout(Some(std::time::Duration::from_secs(10)));`
+  — `AsyncSmtpTransportBuilder::timeout` tersedia di lettre 0.11.25
+  (`async_transport.rs:416`). Jalur no-op (tanpa `SMTP_HOST`) tidak
+  tersentuh.
+
+### K5 (nice to have) baris mati — dirapikan karena filenya tersentuh K3/K4
+
+- `api/src/penghuni.rs:374`: `let _ = email_lama;` — hapus beserta kolom
+  `email` di SELECT `penghuni.rs:258` dan tipe tuple-nya; variabel tidak
+  dipakai lagi.
+- `api/src/email.rs:64`: `isi.clone()` — `isi` tidak dipakai lagi
+  setelahnya; `singlepart(SinglePart::plain(isi))` langsung.
+
+## Yang sudah benar hasil audit ketiga — jangan disentuh
+
+- Urutan kunci gateway → tagihan di `catat_pembayaran` konsisten di semua
+  pemanggil (tidak ada siklus deadlock baru).
+- Status terminal webhook terlindungi + tes regresi (settlement tidak
+  mundur ke `expire`, `gateway.rs:467`).
+- Perbandingan MAC konstan-waktu (`sama_waktu`) di semua jalur.
+- SMTP tanpa konfigurasi = no-op aman (tidak panic, tidak menunggu).
+- Token mentah hanya dikirim setelah `tx.commit()`.
+
+## Gate & catatan eksekusi (audit ketiga)
+
+- Gate sama dengan bagian atas: `cargo fmt --check`,
+  `cargo clippy --all-targets -- -D warnings`, seluruh tes API
+  (`DATABASE_URL=postgres://huni:huni@localhost:5433/huni_test` +
+  `APP_KEY`) dan tes web hijau. Setelah merge ke `main`, jalankan ulang
+  workflow `Audit` (`gh workflow run Audit --ref main`) sampai hijau.
+- Catat hasil eksekusi di bagian ini (tanggal, gate, temuan saat suite
+  dijalankan — ditriase, bukan dipetunjuk-cocok).
+
+**Not checked (audit ketiga):** e2e browser penuh untuk alur email
+(t25/27/28 + Mailpit — hanya smoke SMTP manual `localhost:1025` yang
+terverifikasi), `backup.rs` jalur object storage,
+`notifikasi.rs`/`portal.rs`/`kebijakan.rs` (dibaca sekilas), Docker build
+web, perilaku runtime Vercel. Rate limiter lintas-instance tetap
+  pekerjaan terpisah (sudah tercatat sebagai shortcut di kode).
+
+### Hasil eksekusi audit ketiga (4 Des 2026)
+
+- **K1–K5 selesai lokal:** `cargo update -p libsqlite3-sys` mengubah hanya
+  lockfile 0.30.1 → 0.40.0; gateway menyimpan transaksi ber-tautan sebagai
+  `kedaluwarsa` tetapi tetap menghapus sisa tanpa tautan; email kini
+  case-insensitive di pre-check/perbandingan legacy; SMTP timeout 10 detik;
+  dua baris mati dihapus.
+- Regresi ditambahkan di `api/tests/gateway.rs`, `api/tests/penghuni.rs`,
+  dan `api/tests/pengelola.rs`.
+- Gate lokal lulus: `cargo fmt --all -- --check`,
+  `cargo clippy --all-targets -- -D warnings`, `cargo test --all` (23 unit
+  + seluruh integrasi), `npm run lint`, `npm run build`, dan
+  `git diff --check`. `huni_test` di-reset memakai baseline + seed resmi;
+  tes API memakai `APP_KEY` dari recipe README.
+- `cargo audit` tidak tersedia lokal (subcommand belum terpasang).
+  Lockfile sudah di-update; hasil advisory wajib divalidasi workflow
+  `Audit` setelah push.
+- Implementasi dipush ke branch `perbaikan/audit-2` sebagai commit `92ea913`
+  (`fix(audit): close third audit findings`); dokumentasi status ada di
+  `072ab0b`. CI PR #21 lengkap hijau pada head `072ab0b`: API, Web, Semgrep,
+  API smoke, dan workflow Audit (`cargo audit`) semuanya pass. PR siap
+  direview; menunggu persetujuan merge. E2E browser penuh alur email tetap
+  belum dijalankan.
+
+### Verifikasi lanjutan setelah CI (4 Des 2026)
+
+- **Lulus penuh:** `asap-semua-halaman.mjs` 25/25, `e2e-t24.mjs` 43/43,
+  dan `e2e-t28.mjs` 42/42. T24 mencakup aktivasi pengelola dan penegakan
+  wewenang server; T28 mencakup gerbang PDP, anonimisasi, dan penghapusan
+  identitas.
+- **Lulus sebagian:** `e2e-t25.mjs` 22/30 (usulan tarif berhasil, tetapi
+  notifikasi in-app/email usulan tidak muncul); `e2e-t27.mjs` 19/23 (token
+  aktivasi/reset dan login lulus, beberapa pesan UI/format surat gagal);
+  `e2e-t26.mjs` 23/32 (pengajuan dan jejak usulan ada, asersi antrean/approval
+  gagal, lalu cleanup kedaluwarsa memanggil `docker compose` yang tidak ada);
+  `e2e-r3.mjs` 46/50 (pembayaran/denda/simulasi perlu triase); dan
+  `e2e-t9.mjs` 24/26 (angka denda dan satu pemeriksaan akses perlu triase).
+  Tes tidak diubah agar lulus.
+- **Backup:** `cargo test --test backup` lulus 1/1, mencakup secret, advisory
+  lock, dump gagal/0-byte, unggah `file://`, dan retensi. Cabang S3 belum
+  dapat dijalankan karena image MinIO tidak dapat di-pull dari Docker Hub
+  maupun Quay pada environment ini (`pull access denied`/`401`).
+- **Docker web:** `docker build -t huni-web ./web` lulus. Container standalone
+  awalnya berhenti karena konfigurasi Nginx memang membutuhkan upstream
+  `api-web`; setelah diberi network alias upstream, SPA menjawab HTTP 200.
+- Temuan nyata yang dipisahkan ke audit keempat: jalur `usulan::ajukan`
+  menulis usulan dan audit, tetapi tidak memanggil `notifikasi::kirim_in_app`;
+  belum ada pengiriman email untuk event notifikasi (SMTP saat ini hanya
+  mengirim tautan akun). Implementasinya tidak dimasukkan ke PR #21.
+- **Tertunda:** audit penuh `portal.rs`/`kebijakan.rs` dan perbaikan audit
+  keempat di branch terpisah; rate limiter lintas-instance; verifikasi
+  runtime Vercel setelah merge/deploy. E2E yang memerlukan `docker compose`
+  perlu harness/recipe lokal yang sesuai stack Rust ini.

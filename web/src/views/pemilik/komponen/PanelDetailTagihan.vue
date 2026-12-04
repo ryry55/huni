@@ -20,7 +20,7 @@ import {
   pesanGalat,
   galatPerBidang,
 } from '../../../format.js'
-import { pesanTagihan, tautanWa, salinTeks } from '../../../bagikan.js'
+import { pesanTagihan, tautanWa, salinTeks, namaBulan } from '../../../bagikan.js'
 import { cetakKuitansi, isianKuitansi } from '../../../kuitansi.js'
 import { simulasiTanggal } from '../../../simulasi.js'
 import PanelKartu from '../../../komponen/ui/PanelKartu.vue'
@@ -497,7 +497,7 @@ onMounted(() => {
   >
     <template #keterangan>
       <p class="lemah mungil">
-        Periode {{ tanggal(detail.periode) }} · jatuh tempo {{ tanggal(detail.jatuh_tempo) }}
+        Periode {{ namaBulan(detail.periode) }} · jatuh tempo {{ tanggal(detail.jatuh_tempo) }}
       </p>
     </template>
     <template #aksi>

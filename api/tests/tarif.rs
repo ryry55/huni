@@ -421,3 +421,118 @@ async fn komponen_biaya_dual_path() {
         .any(|k| k["nama"].as_str() == Some(nama2.as_str()));
     assert!(!ada, "usulan belum boleh muncul di daftar: {daftar}");
 }
+
+/// Regresi #4: kebijakan khusus kamar menang atas global yang lebih baru —
+/// persis pilihan `tagihan::kebijakan_berlaku`.
+#[tokio::test]
+async fn kebijakan_khusus_kamar_menang_atas_global_terbaru() {
+    let Some(mut app) = app().await else {
+        eprintln!("skip");
+        return;
+    };
+    let t = token("pemilik@kos.test").await.unwrap();
+    let kamar_id = buat_kamar(&mut app, &t, &format!("KP{}", acak())).await;
+    let url = std::env::var("DATABASE_URL").unwrap();
+    let db = huni_api::buat_pool(&url).await;
+
+    let global = chrono::NaiveDate::from_ymd_opt(2089, 1, 1).unwrap()
+        + chrono::Duration::days(i64::from(acak()) % 900_000);
+    let khusus = global - chrono::Duration::days(30);
+    sqlx::query(
+        "INSERT INTO kebijakan_kos (tipe, kamar_id, nilai, persen, plafon_persen, masa_tenggang, \
+                nominal, tanggal, berlaku_dari, dibuat_pada) \
+         VALUES ('denda', NULL, 'persen_harian', '2.00', '40.00', 5, NULL, NULL, $1::date, now())",
+    )
+    .bind(global.to_string())
+    .execute(&db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO kebijakan_kos (tipe, kamar_id, nilai, persen, plafon_persen, masa_tenggang, \
+                nominal, tanggal, berlaku_dari, dibuat_pada) \
+         VALUES ('denda', $1, 'nominal_tetap', NULL, NULL, NULL, 100000, NULL, $2::date, now())",
+    )
+    .bind(kamar_id)
+    .bind(khusus.to_string())
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let (status, json) = kirim(
+        &mut app,
+        Some(&t),
+        Request::get(format!(
+            "/api/kebijakan?kamar_id={kamar_id}&berlaku_pada={global}"
+        ))
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    let denda = &json["meta"]["berlaku"]["denda"];
+    assert_eq!(denda["nilai"], "nominal_tetap", "{json}");
+    assert_eq!(denda["kamar"]["id"], kamar_id, "{json}");
+    assert_eq!(denda["nominal"], 100_000, "{json}");
+
+    // Tanpa kamar_id hanya kebijakan global; baris kamar tidak bocor.
+    let (status, json) = kirim(
+        &mut app,
+        Some(&t),
+        Request::get(format!("/api/kebijakan?berlaku_pada={global}"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    assert_eq!(json["meta"]["berlaku"]["denda"]["nilai"], "persen_harian");
+}
+
+/// Regresi #3: usulan lewat 7 hari tidak boleh disetujui.
+#[tokio::test]
+async fn usulan_kedaluwarsa_ditolak_saat_diputuskan() {
+    let Some(mut app) = app().await else {
+        eprintln!("skip");
+        return;
+    };
+    let t = token("pemilik@kos.test").await.unwrap();
+    let url = std::env::var("DATABASE_URL").unwrap();
+    let db = huni_api::buat_pool(&url).await;
+    let pengelola: i64 =
+        sqlx::query_scalar("SELECT id FROM users WHERE peran = 'pengelola' ORDER BY id LIMIT 1")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    let (id,): (i64,) = sqlx::query_as(
+        "INSERT INTO usulan_perubahan (tipe, payload, ringkasan, status, diajukan_oleh, \
+                dibuat_pada, kedaluwarsa_pada) \
+         VALUES ('kebijakan', '{}'::jsonb, 'Uji kedaluwarsa', 'menunggu', $1, \
+                now() - interval '8 days', now() - interval '1 day') RETURNING id",
+    )
+    .bind(pengelola)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+
+    let (status, json) = kirim(
+        &mut app,
+        Some(&t),
+        Request::post(format!("/api/usulan/{id}/setujui"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{json}");
+    assert!(
+        json["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("kedaluwarsa"),
+        "{json}"
+    );
+    let status_db: String = sqlx::query_scalar("SELECT status FROM usulan_perubahan WHERE id = $1")
+        .bind(id)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(status_db, "menunggu");
+}

@@ -470,26 +470,33 @@ pub(crate) async fn susun_rekap(
         .await
         .map_err(galat_server)?;
     let hari_rentang = (sampai - dari).num_days() + 1;
-    let kontrak: Vec<(String, Option<String>)> = sqlx::query_as(
-        "SELECT tgl_masuk::text, tgl_keluar::text FROM kontrak \
-         WHERE tgl_masuk <= $1::date AND (tgl_keluar IS NULL OR tgl_keluar >= $2::date)",
+    // Hari-kamar unik: kontrak 'dipesan' belum dihuni, dan dua kontrak yang
+    // tumpang-tindih di kamar yang sama tidak boleh dihitung dua kali
+    // (occupancy tidak mungkin >100%).
+    let kontrak: Vec<(i64, String, Option<String>)> = sqlx::query_as(
+        "SELECT kamar_id, tgl_masuk::text, tgl_keluar::text FROM kontrak \
+         WHERE status IN ('aktif', 'selesai') \
+           AND tgl_masuk <= $1::date AND (tgl_keluar IS NULL OR tgl_keluar >= $2::date)",
     )
     .bind(sampai.to_string())
     .bind(dari.to_string())
     .fetch_all(&state.db)
     .await
     .map_err(galat_server)?;
-    let mut terisi = 0i64;
-    for (masuk, keluar) in kontrak {
+    let mut hari_terisi = HashSet::new();
+    for (kamar_id, masuk, keluar) in kontrak {
         let masuk = NaiveDate::parse_from_str(&masuk, "%Y-%m-%d").expect("tanggal valid");
         let keluar =
             keluar.map(|k| NaiveDate::parse_from_str(&k, "%Y-%m-%d").expect("tanggal valid"));
         let mulai = masuk.max(dari);
         let selesai = keluar.map(|k| k.min(sampai)).unwrap_or(sampai);
-        if selesai >= mulai {
-            terisi += (selesai - mulai).num_days() + 1;
+        let mut hari = mulai;
+        while hari <= selesai {
+            hari_terisi.insert((kamar_id, hari));
+            hari = hari + chrono::Days::new(1);
         }
     }
+    let terisi = hari_terisi.len() as i64;
     let tersedia = jumlah_kamar * hari_rentang;
     let occupancy = if tersedia > 0 {
         json!(((terisi as f64 / tersedia as f64 * 1000.0).round() / 10.0))
@@ -607,7 +614,7 @@ pub async fn verifikasi(
 
     let (verifikasi_id,): (i64,) = sqlx::query_as(
         "INSERT INTO verifikasi_pembayaran (pembayaran_id, diverifikasi_oleh, keputusan, catatan, created_at) \
-         VALUES ($1, $2, $3, $4, now()) RETURNING id",
+         VALUES ($1, $2, $3, $4, now() AT TIME ZONE 'Asia/Jakarta') RETURNING id",
     )
     .bind(id)
     .bind(pengguna.user.id)
@@ -797,9 +804,16 @@ pub async fn pembalik(
         ));
     }
 
-    let (status_sebelum, dibayar_sebelum): (String, i64) = sqlx::query_as(
-        "SELECT status, COALESCE((SELECT SUM(jumlah) FROM pembayaran WHERE tagihan_id = t.id), 0)::bigint \
-         FROM tagihan t WHERE id = $1 FOR UPDATE OF t",
+    let (status_sebelum,): (String,) =
+        sqlx::query_as("SELECT status FROM tagihan WHERE id = $1 FOR UPDATE")
+            .bind(tagihan_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(galat_server)?;
+    // SUM setelah lock: snapshot di dalam SELECT ... FOR UPDATE diambil
+    // sebelum lock menunggu, jadi audit bisa mencatat total basi.
+    let dibayar_sebelum: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(jumlah), 0)::bigint FROM pembayaran WHERE tagihan_id = $1",
     )
     .bind(tagihan_id)
     .fetch_one(&mut *tx)
@@ -809,7 +823,8 @@ pub async fn pembalik(
     let (pembalik_id_baru,): (i64,) = sqlx::query_as(
         "INSERT INTO pembayaran (tagihan_id, jumlah, metode, sumber, referensi, dicatat_oleh, \
                 diterima_oleh, tanggal_pembayaran, catatan, pembalik_id, created_at) \
-         VALUES ($1, $2, $3, 'dicatat_pemilik', $4, $5, $6, $7::date, $8, $9, now()) RETURNING id",
+         VALUES ($1, $2, $3, 'dicatat_pemilik', $4, $5, $6, $7::date, $8, $9, \
+                 now() AT TIME ZONE 'Asia/Jakarta') RETURNING id",
     )
     .bind(tagihan_id)
     .bind(-jumlah)

@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 use crate::AppState;
 use crate::auth::{bakar_waktu_sandi, ip_pemanggil};
+use crate::email;
 use crate::fasilitas::{galat_bidang, galat_server};
 use crate::pengguna::PenggunaAuth;
 use crate::penghuni::{email_sah, hash_sha256, sandi_acak, token_acak};
@@ -128,7 +129,7 @@ pub async fn lupa_sandi(
     }
 
     let user: Option<(i64, bool)> =
-        sqlx::query_as("SELECT id, email_verified_at IS NULL FROM users WHERE email = $1")
+        sqlx::query_as("SELECT id, email_verified_at IS NULL FROM users WHERE lower(email) = $1")
             .bind(&email)
             .fetch_optional(&state.db)
             .await
@@ -153,10 +154,16 @@ pub async fn lupa_sandi(
 }
 
 /// `TautanAkun::kirimAman` — token tetap ditulis; pengiriman email yang gagal
-/// tidak menggagalkan permintaan. SMTP belum dikonfigurasi di huni (D9), jadi
-/// hasilnya false dan hanya dicatat sebagai warning.
+/// tidak menggagalkan permintaan. Token mentah dikirim setelah commit bila SMTP
+/// dikonfigurasi; database hanya menyimpan hash-nya.
 async fn terbitkan_tautan(state: &AppState, user_id: i64, jenis: &str) {
     let mentah = token_acak();
+    let penerima: Option<(String, String)> =
+        sqlx::query_as("SELECT name, email FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_optional(&state.db)
+            .await
+            .unwrap_or(None);
     let hasil: sqlx::Result<()> = async {
         let mut tx = state.db.begin().await?;
         sqlx::query(
@@ -182,9 +189,11 @@ async fn terbitkan_tautan(state: &AppState, user_id: i64, jenis: &str) {
     .await;
 
     match hasil {
-        Ok(()) => tracing::warn!(
-            "Tautan akun gagal dikirim: SMTP belum dikonfigurasi (jenis={jenis}, penerima={user_id})"
-        ),
+        Ok(()) => {
+            if let Some((nama, email_penerima)) = penerima {
+                let _ = email::kirim_tautan(&email_penerima, &nama, jenis, &mentah).await;
+            }
+        }
         Err(e) => tracing::warn!(
             "Tautan akun gagal ditulis/dikirim: {e} (jenis={jenis}, penerima={user_id})"
         ),
