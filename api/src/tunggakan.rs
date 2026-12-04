@@ -10,14 +10,14 @@ use axum::Json;
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use chrono::{Datelike, FixedOffset, NaiveDate};
+use chrono::{Datelike, NaiveDate};
 use serde_json::{Value, json};
 
 use crate::AppState;
 use crate::fasilitas::{galat_bidang, galat_server};
 use crate::pembayaran::{metode_label, susun_rekap};
 use crate::pengguna::{Pengguna, peran};
-use crate::tagihan::{BarisTagihan, SQL_TAGIHAN, hitung_denda_tagihan};
+use crate::tagihan::{BarisTagihan, SQL_TAGIHAN, hari_ini, hitung_denda_tagihan};
 
 const KELOMPOK: [(&str, &str, &str); 4] = [
     (
@@ -46,12 +46,6 @@ fn kelompok(hari_terlambat: i64) -> &'static str {
     }
 }
 
-fn hari_ini_wib() -> NaiveDate {
-    chrono::Utc::now()
-        .with_timezone(&FixedOffset::east_opt(7 * 3600).expect("offset WIB tetap"))
-        .date_naive()
-}
-
 fn demo_mode() -> bool {
     std::env::var("DEMO_MODE").ok().as_deref() == Some("1")
 }
@@ -61,7 +55,7 @@ fn tidak_sah_tanggal(kunci: &str) -> (StatusCode, Json<Value>) {
 }
 
 async fn susun(state: &AppState) -> Result<Value, (StatusCode, Json<Value>)> {
-    let hari = hari_ini_wib();
+    let hari = hari_ini();
     let rows: Vec<BarisTagihan> = sqlx::query_as(crate::sql_aman(format!(
         "{SQL_TAGIHAN} WHERE t.status NOT IN ('lunas','dibatalkan') \
          ORDER BY t.jatuh_tempo, t.id"
@@ -121,7 +115,7 @@ async fn susun(state: &AppState) -> Result<Value, (StatusCode, Json<Value>)> {
 
     Ok(json!({
         "tanggal_acuan": hari.to_string(),
-        "simulasi": false,
+        "simulasi": crate::simulasi::aktif(),
         "demo_mode": demo_mode(),
         "kelompok": kelompok_isi,
         "ringkasan": {
@@ -263,7 +257,7 @@ fn angka(n: i64) -> Option<String> {
 fn rentang_opsional(
     q: &HashMap<String, String>,
 ) -> Result<(NaiveDate, NaiveDate), (StatusCode, Json<Value>)> {
-    let hari = hari_ini_wib();
+    let hari = hari_ini();
     let baca = |kunci: &str| -> Result<Option<NaiveDate>, (StatusCode, Json<Value>)> {
         let Some(v) = q.get(kunci) else {
             return Ok(None);

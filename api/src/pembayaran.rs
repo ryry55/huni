@@ -11,7 +11,7 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use chrono::{Datelike, FixedOffset, NaiveDate};
+use chrono::{Datelike, NaiveDate};
 use serde_json::{Value, json};
 
 use crate::AppState;
@@ -129,12 +129,6 @@ fn tanggal_sah(s: &str) -> bool {
     NaiveDate::parse_from_str(s, "%Y-%m-%d").is_ok()
 }
 
-fn hari_ini_wib() -> NaiveDate {
-    chrono::Utc::now()
-        .with_timezone(&FixedOffset::east_opt(7 * 3600).expect("offset WIB tetap"))
-        .date_naive()
-}
-
 fn demo_mode() -> bool {
     std::env::var("DEMO_MODE").ok().as_deref() == Some("1")
 }
@@ -143,7 +137,7 @@ fn demo_mode() -> bool {
 fn rentang(
     q: &HashMap<String, String>,
 ) -> Result<(NaiveDate, NaiveDate), (StatusCode, Json<Value>)> {
-    let hari = hari_ini_wib();
+    let hari = hari_ini();
     let baca = |kunci: &str| -> Result<Option<NaiveDate>, (StatusCode, Json<Value>)> {
         let Some(v) = q.get(kunci) else {
             return Ok(None);
@@ -331,7 +325,7 @@ pub async fn tunai_saya(
             "meta": {
                 "penerima_id": pengguna.user.id,
                 "penerima_nama": pengguna.user.name,
-                "simulasi": false,
+                "simulasi": crate::simulasi::aktif(),
                 "demo_mode": demo_mode()
             }
         })),
@@ -522,7 +516,7 @@ pub(crate) async fn susun_rekap(
         "tunai_di_tangan": tunai_di_tangan,
         "piutang": piutang,
         "hunian": hunian,
-        "simulasi": false,
+        "simulasi": crate::simulasi::aktif(),
         "demo_mode": demo_mode()
     }))
 }
@@ -823,7 +817,7 @@ pub async fn pembalik(
     .bind(&referensi)
     .bind(pengguna.user.id)
     .bind(diterima_oleh)
-    .bind(hari_ini_wib().to_string())
+    .bind(hari_ini().to_string())
     .bind(&alasan)
     .bind(id)
     .fetch_one(&mut *tx)

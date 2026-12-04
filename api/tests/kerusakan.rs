@@ -12,6 +12,8 @@ use huni_api::{AppState, router};
 
 async fn app() -> Option<axum::Router> {
     let url = std::env::var("DATABASE_URL").ok()?;
+    // Sejak temuan audit #1 kunci tanda tangan lampiran wajib ada.
+    unsafe { std::env::set_var("HUNI_LAMPIRAN_KUNCI", "kunci-uji-lampiran") };
     let pool = huni_api::buat_pool(&url).await;
     Some(router(AppState { db: pool }))
 }
@@ -344,7 +346,7 @@ async fn lampiran_tanda_tangan() {
     let (status, _) = kirim(
         &mut app,
         None,
-        Request::get("/api/lampiran-kerusakan/1?exp=99999999999&sig=deadbeef")
+        Request::get("/api/lampiran-kerusakan/1?expires=99999999999&signature=deadbeef")
             .body(Body::empty())
             .unwrap(),
     )
@@ -356,7 +358,7 @@ async fn lampiran_tanda_tangan() {
     let (status, _) = kirim(
         &mut app,
         None,
-        Request::get("/api/lampiran-kerusakan/1?exp=1&sig=abc")
+        Request::get("/api/lampiran-kerusakan/1?expires=1&signature=abc")
             .body(Body::empty())
             .unwrap(),
     )

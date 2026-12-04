@@ -28,6 +28,7 @@ pub mod penghuni;
 pub mod perangkat;
 pub mod portal;
 pub mod rekening;
+pub mod simulasi;
 pub mod tagihan;
 pub mod tarif;
 pub mod tunggakan;
@@ -235,6 +236,7 @@ pub fn router(state: AppState) -> Router {
         // Laravel `post_max_size = 8M`; default axum 2MB menolak unggahan
         // yang sebenarnya sah (gambar QRIS 2 MB + pembungkus multipart).
         .layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024))
+        .layer(axum::middleware::from_fn(simulasi::middleware))
         .with_state(state)
 }
 

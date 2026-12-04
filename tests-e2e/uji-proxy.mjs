@@ -16,7 +16,7 @@
 // Perbedaannya menentukan: pada jalur langsung tidak ada yang menambahkan
 // X-Forwarded-For, sehingga uji akan lulus meski perbaikannya tidak ada.
 //
-// Pakai: node docs/uji/uji-proxy.mjs
+// Pakai: node tests-e2e/uji-proxy.mjs
 // Prasyarat: docker compose up (web :3000, api :8081).
 
 const PROXY = process.env.PROXY_URL || 'http://localhost:3000'

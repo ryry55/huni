@@ -16,7 +16,7 @@
 //   4. Di layar lebar tabelnya kembali normal. Kalau tidak, desktop ikut
 //      berubah - dan itu bukan yang diminta.
 //
-// Pakai: node docs/uji/uji-kartu-tabel.mjs
+// Pakai: node tests-e2e/uji-kartu-tabel.mjs
 // Prasyarat: sama dengan uji-tata-letak.mjs.
 
 import {

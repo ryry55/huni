@@ -65,7 +65,8 @@ password `password` for all (documented demo accounts, see SPEC). Set
 |---|---|---|
 | `DATABASE_URL` | yes | PostgreSQL connection string |
 | `APP_KEY` | yes | AES key for encrypted device credentials (`base64:` + 32 bytes) |
-| `HUNI_LAMPIRAN_KUNCI` | production | HMAC key for damage-report photo URLs (dev default exists) |
+| `HUNI_LAMPIRAN_KUNCI` | production | HMAC key for damage-report photo URLs; empty means 503 |
+| `HUNI_PERCAYA_PROXY` | behind proxy | set to `1` so `X-Forwarded-For` is trusted for login limiting; unset counts every caller as "lokal" |
 | `PORT` | no | API port, default 8080 |
 | `DEMO_MODE` | no | `1` exposes the demo date shift (`X-Simulasi-Tanggal`) |
 | `CRON_SECRET` | deploy | Bearer secret for `/api/cron/*`; empty means 503 |
@@ -92,9 +93,10 @@ cd web && npm run lint && npm run test -- --run && npm run build
 node tests-e2e/uji-api-skeleton.mjs        # API_URL=http://localhost:8080
 ```
 
-`tests-e2e/` also holds the CDP browser scripts (the original suite, moved as-is).
-They expect the SPA and API running and a local Chrome; CI runs the API smoke, not
-the browser suite.
+`tests-e2e/` also holds the CDP browser scripts. They expect the SPA and API
+running, a seeded test database, a local Chrome on port 9222, and Mailpit for the
+email scripts — see `tests-e2e/README.md`. CI runs the API smoke, not the browser
+suite.
 
 ## Deploy
 
@@ -109,7 +111,10 @@ from `api/` — the API image is `api/Dockerfile` (Rust build + `postgresql-clie
 | `/api/cron/tagihan` | 00:10 | `10 17 * * *` |
 | `/api/cron/backup` | 02:00 | `0 19 * * *` |
 
-The SPA builds with `web/Dockerfile` (Vite → nginx, proxies `/api`).
+The SPA builds with `web/Dockerfile` (Vite → nginx, proxies `/api`). The deploy
+workflow builds that image as a gate, but publishing the SPA is still manual: run
+`docker build -t huni-web ./web` on the target host (the same-origin nginx proxy
+keeps `/api` CORS-free).
 
 ## Layout
 
@@ -117,7 +122,7 @@ The SPA builds with `web/Dockerfile` (Vite → nginx, proxies `/api`).
 md-files/            final specs + per-feature task.md (decisions, acceptance)
 api/                 Rust (axum): routes, domain modules, tests, Dockerfile, vercel.json
 web/                 Vue 3 SPA (views, komponen, style.css, PWA)
-tests-e2e/           34 CDP browser scripts + _cdp.mjs harness + demo seed
+tests-e2e/           35 CDP browser scripts + _cdp.mjs harness + demo seed
 .github/workflows/   ci.yml (gate), deploy.yml (Vercel), audit.yml (weekly)
 ```
 

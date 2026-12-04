@@ -22,7 +22,7 @@
 //   4. Pengelola membaca  - ia boleh melihat nasib usulannya sendiri, tetapi
 //                           tombol keputusannya tidak pernah dirender.
 //
-// Pakai: node docs/uji/e2e-t26.mjs
+// Pakai: node tests-e2e/e2e-t26.mjs
 // Prasyarat: docker compose up sudah jalan, Chrome --remote-debugging-port=9222,
 // APP_DEMO_MODE=true, dan database sudah di-seed (migrate:fresh --seed).
 //

@@ -4,7 +4,7 @@
 // dua pembayaran (sebagian lalu sisa) dan riwayat yang bisa diperiksa ulang.
 // Juga bahwa kelebihan bayar ditolak di layar, bukan diam-diam tersimpan.
 //
-// Pakai: node docs/uji/e2e-t5.mjs
+// Pakai: node tests-e2e/e2e-t5.mjs
 // Prasyarat: docker compose up, Chrome --remote-debugging-port=9222,
 // database sudah di-seed (migrate:fresh --seed).
 //
@@ -23,6 +23,7 @@ import {
   evaluasi,
   tungguSampai,
   pastikanKebijakan,
+  simpanTangkapan,
 } from './_cdp.mjs'
 
 const SIMULASI = '2026-11-10'
@@ -341,8 +342,7 @@ async function jalan() {
 
   // --- Tangkapan layar: keadaan lunas dengan riwayat -----------------------
   const tangkapan = await kirim(ws, 'Page.captureScreenshot', { format: 'png' })
-  const { writeFileSync } = await import('node:fs')
-  writeFileSync('docs/uji/T5-pembayaran.png', Buffer.from(tangkapan.data, 'base64'))
+  simpanTangkapan('T5-pembayaran', tangkapan.data)
   lapor('tangkapan layar tersimpan', true)
 
   // --- Status di daftar ikut berubah --------------------------------------

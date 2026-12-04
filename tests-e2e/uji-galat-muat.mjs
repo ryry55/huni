@@ -21,7 +21,7 @@
 // pendengar dipasang sekali untuk seluruh skrip; memasangnya per kasus memicu
 // MaxListenersExceededWarning dan membuat penangan lama tetap hidup.
 //
-// Pakai: node docs/uji/uji-galat-muat.mjs
+// Pakai: node tests-e2e/uji-galat-muat.mjs
 // Prasyarat: docker compose up, Chrome --remote-debugging-port=9222,
 // database sudah di-seed (migrate:fresh --seed).
 //

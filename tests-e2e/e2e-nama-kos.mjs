@@ -18,7 +18,7 @@
 //      sungguhan; pratinjau yang menghitung sendiri di peramban akan berbeda
 //      satu rupiah pada pokok besar.
 //
-// Pakai: node docs/uji/e2e-nama-kos.mjs
+// Pakai: node tests-e2e/e2e-nama-kos.mjs
 // Prasyarat: docker compose up sudah jalan, Chrome --remote-debugging-port=9222,
 // dan database sudah di-seed (migrate:fresh --seed).
 //

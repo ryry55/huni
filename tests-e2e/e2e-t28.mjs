@@ -25,7 +25,7 @@
 //      Uji yang hanya memeriksa satu sisi akan lulus pada aplikasi yang
 //      menghapus seluruh riwayat keuangan.
 //
-// Pakai: node docs/uji/e2e-t28.mjs
+// Pakai: node tests-e2e/e2e-t28.mjs
 // Prasyarat: docker compose up sudah jalan (termasuk mailpit), Chrome
 // --remote-debugging-port=9222, dan database sudah di-seed
 // (migrate:fresh --seed).

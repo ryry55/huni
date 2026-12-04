@@ -1,51 +1,47 @@
 # Skrip uji
 
-Tiga puluh empat skrip di folder ini menguji aplikasi dari luar: tiga puluh satu
-lewat browser sungguhan (termasuk satu yang menyapu seluruh halaman, satu yang
-mengukur tata letak di lebar ponsel, satu yang mensimulasikan pemuatan gagal,
-satu yang memakai ketiga peran bergantian, dan satu yang menjalankan axe-core), dua
-menguji balapan HTTP, dan satu menguji jalur proxy. Ditambah satu berkas bersama
-(`_cdp.mjs`) yang dipakai semuanya, jadi ada tiga puluh lima berkas `.mjs`.
+Skrip di folder ini menguji aplikasi dari luar: lewat browser sungguhan
+(termasuk penyapu seluruh halaman, pengukur tata letak di lebar ponsel,
+simulasi pemuatan gagal, ketiga peran bergantian, dan axe-core), uji balapan
+HTTP, dan uji jalur proxy. Berkas bersama `_cdp.mjs` dipakai semuanya.
 
-Semuanya memakai **database demo** (`kos`), bukan `kos_test`. Kecuali dinyatakan
-lain, tiap skrip **mengubah** isinya.
+Semuanya memakai **database uji ber-seed** (`tests-e2e/seed.sql`), bukan
+database produksi — seed menolak database yang namanya tidak mengandung
+`test`, `demo`, atau `e2e`. Kecuali dinyatakan lain, tiap skrip **mengubah**
+isinya.
 
 `asap-semua-halaman.mjs` adalah pengecualian: ia mencari dulu sebelum membuat,
-jadi boleh dijalankan berulang tanpa `migrate:fresh` dan tidak menambah baris
-saat dijalankan dua kali.
+jadi boleh dijalankan berulang tanpa seed ulang dan tidak menambah baris saat
+dijalankan dua kali.
 
-## Menjalankan semuanya
+## Menjalankan
 
-```powershell
-powershell -ExecutionPolicy Bypass -File periksa.ps1
-```
+Prasyarat untuk repo Rust ini (tidak ada `periksa.ps1`, `docker compose`, atau
+`php artisan` Laravel di sini):
 
-Itu urutan yang benar: build image → tes PHP → pint → seluruh skrip di bawah,
-dengan `migrate:fresh --seed` dan pembersihan tab Chrome sebelum masing-masing.
-`-Cepat` melewati uji browser, `-TanpaBuild` melewati build image.
-
-Menjalankan skrip satu per satu boleh, tapi tiga hal ini wajib dipenuhi lebih
-dulu:
-
-1. **Image sudah dibangun ulang** kalau kode berubah:
-   `docker compose build api web && docker compose up -d api web`.
-   Kode dibakar ke image, jadi tanpa ini skrip menguji kode lama.
-2. **Chrome hidup** dengan `--remote-debugging-port=9222` (semua `e2e-*` dan
-   `asap-*`). Uji balapan tidak butuh Chrome.
-3. **Database baru di-seed**: `docker compose exec api php artisan migrate:fresh --seed`.
-   Seeder hanya membuat user dan satu penghuni — **nol kamar, nol kontrak, dan
-   sengaja nol kebijakan**. Kebijakan kos dibiarkan kosong supaya gerbang
-   "wajib diisi dulu" benar-benar terlihat saat demo: tagihan pertama ditolak
-   sampai pemilik menetapkan satuan sewa, jatuh tempo, dan denda. Skrip yang
-   butuh kontrak membuatnya sendiri lewat API, lalu memenuhi ketiga tipe itu
-   lewat `pastikanKebijakan()` di `_cdp.mjs`.
-4. **Mailpit hidup** (`docker compose up -d mailpit`, UI di
-   `http://localhost:8025`) untuk `e2e-t25`, `e2e-t27`, dan `e2e-t28`. Ketiganya
-   membaca tautan aktivasi dan email pemberitahuan dari sana, bukan dari basis
-   data - yang diuji adalah surat yang benar-benar terkirim, bukan baris tabel.
-   Setiap skrip mencatat satu cap waktu saat mulai dan hanya menerima surat yang
-   lebih baru daripadanya, sehingga surat sisa percobaan sebelumnya tidak pernah
-   terbaca. `periksa.ps1` **tidak** mengosongkan Mailpit di antara skrip.
+1. **Database uji** — buat database yang namanya mengandung `e2e`/`test`, lalu
+   `psql "$DATABASE_URL" -f api/migrations/0001_baseline.sql` dan
+   `psql "$DATABASE_URL" -f tests-e2e/seed.sql`. Seed menyiapkan akun demo
+   (`pemilik@kos.test`, `pengelola@kos.test`, `penghuni@kos.test`, sandi
+   `password`), tiga kebijakan dasar (R-03: 1%/hari, plafon 30%, tenggang 7),
+   enam fasilitas, dan empat aturan kos; kamar, kontrak, tarif, dan sisanya
+   dibuat skrip lewat API (`pastikanKebijakan()` di `_cdp.mjs`).
+2. **API hidup** di `API_URL`; pakai proxy Vite yang same-origin:
+   `http://localhost:3000/api` (API Rust tidak punya layer CORS, berbeda dari
+   Laravel aslinya — panggilan lintas-origin akan gagal `Failed to fetch`).
+   Jalankan `cargo run` di `api/` dengan `DATABASE_URL`, `APP_KEY`,
+   `HUNI_LAMPIRAN_KUNCI`, dan `HUNI_PERCAYA_PROXY=1` (API berdiri di belakang
+   proxy Vite/nginx; tanpa env ini `X-Forwarded-For` diabaikan).
+3. **SPA hidup** di `APP_URL` (bawaan `http://localhost:3000`; Vite bawaan
+   port 5173, setel `APP_URL` sesuai): `npm run dev` di `web/`.
+4. **Chrome hidup** dengan `--remote-debugging-port=9222` (`CDP_BASE` bila
+   berbeda).
+5. **Mailpit hidup** di `MAILPIT_URL` (bawaan `http://localhost:8025`) untuk
+   `e2e-t25`, `e2e-t27`, dan `e2e-t28`. API belum mengirim email sungguhan
+   (D9, lihat `api/src/akun.rs`), jadi bagian kotak surat skrip itu gagal
+   sampai SMTP diimplementasikan.
+6. Jalankan satu per satu: `node tests-e2e/<berkas>.mjs`. Tangkapan layar
+   ditulis ke `tests-e2e/tangkapan/` (gitignored).
 
 ## Indeks
 
@@ -244,11 +240,11 @@ sedang berjalan. Semuanya tidak butuh E2E, dan selesai dalam hitungan detik.
 | `cek-diagram.js` | Pagar diagram kelas dan urutan **dibuktikan bisa menolak** dengan merusak data di dalam pemeriksa: ujung garis yang ditaruh di satu titik harus dilaporkan `berimpit`, dan jalur yang memotong persegi harus dikenali `segmenTembus` (mendatar maupun tegak). Lalu 3 lembar kelas dan 14 diagram urutan harus sama persis dengan hasil penggambaran data sekarang, dan setiap PNG tepat 2x SVG-nya |
 
 ```powershell
-node docs/uji/cek-angka-dokumen.js
-node docs/uji/cek-cakupan-kontrak.js
-node docs/uji/cek-erd-lrs.js
-node docs/uji/cek-dfd.js
-node docs/uji/cek-diagram.js
+node tests-e2e/cek-angka-dokumen.js
+node tests-e2e/cek-cakupan-kontrak.js
+node tests-e2e/cek-erd-lrs.js
+node tests-e2e/cek-dfd.js
+node tests-e2e/cek-diagram.js
 ```
 
 `cek-erd-lrs.js` adalah satu-satunya dari kelimanya yang **butuh container `db`
@@ -309,12 +305,9 @@ jalannya mengubah kode di dalam container selama beberapa detik.
 | `uji-pagar-ekspor.sh` | pemisah koma, BOM dihapus, netralisasi rumus dicabut, angka negatif dikutip, rekap dibuka untuk pengelola, `no-store` dihapus | 6 dari 6 tertangkap |
 | `uji-pagar-ekspor-bersih.sh` | blok ringkasan dikembalikan ke `tunggakan` | 2 tes gagal |
 
-Jalankan dari dalam container:
-
-```bash
-docker compose cp docs/uji/uji-pagar-ekspor.sh api:/tmp/u.sh
-docker compose exec -T api sh /tmp/u.sh
-```
+Skrip pagar ini diwarisi dari proyek Laravel (menyuntikkan cacat ke kode PHP di
+dalam container) dan **tidak dijalankan** di repo Rust ini. Yang berlaku di sini
+adalah tes API di `api/tests/` dan skrip browser di folder ini.
 
 **Kenapa dijalankan manual, bukan di gate.** Skrip ini mengubah berkas kode di
 dalam container. Menjalankannya otomatis berarti gate sesekali menguji kode yang

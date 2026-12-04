@@ -16,13 +16,15 @@
 // Prasyarat sama dengan skrip lain: docker compose up, Chrome dengan
 // --remote-debugging-port=9222, dan `npm ci` di web/ (axe-core ada di sana).
 //
-//   node docs/uji/uji-aksesibilitas.mjs
+//   node tests-e2e/uji-aksesibilitas.mjs
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { mulaiUji, masukSebagai, lewatiPersetujuanPdp, pastikanKebijakan, panggilApi, kirim, evaluasi, tungguSampai, APP } from './_cdp.mjs'
 
-const AKAR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+// Skrip kini tinggal di tests-e2e/ (satu tingkat dari akar repo); dulu di
+// docs/uji/ sehingga butuh dua tingkat.
+const AKAR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const BERKAS_AXE = path.join(AKAR, 'web/node_modules/axe-core/axe.min.js')
 
 if (!fs.existsSync(BERKAS_AXE)) {

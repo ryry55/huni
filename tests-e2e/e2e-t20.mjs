@@ -18,7 +18,7 @@
 //      pemilik yang tidak tinggal di lokasi adalah "setoran siapa yang masih
 //      di tangan pengelola".
 //
-// Pakai: node docs/uji/e2e-t20.mjs
+// Pakai: node tests-e2e/e2e-t20.mjs
 // Prasyarat: docker compose up, Chrome --remote-debugging-port=9222,
 // APP_DEMO_MODE=true, database sudah di-seed (migrate:fresh --seed).
 //

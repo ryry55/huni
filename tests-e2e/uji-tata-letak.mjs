@@ -16,7 +16,7 @@
 // konsol, tidak ada permintaan gagal, tidak ada teks yang hilang. Hanya
 // halaman yang bergulir ke samping.
 //
-// Pakai: node docs/uji/uji-tata-letak.mjs
+// Pakai: node tests-e2e/uji-tata-letak.mjs
 // Prasyarat: docker compose up, Chrome --remote-debugging-port=9222,
 // APP_DEMO_MODE=true, dan database sudah di-seed (migrate:fresh --seed).
 

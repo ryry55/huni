@@ -25,7 +25,7 @@
 //      satu-satunya cara mengetahui tarif naik tanpa membuka layarnya kebetulan.
 //      Centangnya dinonaktifkan di layar DAN dipaksa server; keduanya diperiksa.
 //
-// Pakai: node docs/uji/e2e-t25.mjs
+// Pakai: node tests-e2e/e2e-t25.mjs
 // Prasyarat: docker compose up sudah jalan (termasuk mailpit), Chrome
 // --remote-debugging-port=9222, APP_DEMO_MODE=true, dan database sudah di-seed
 // (migrate:fresh --seed).

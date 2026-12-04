@@ -28,7 +28,7 @@ defineProps({
   <div>
     <label :for="id">{{ label }} <slot name="label-ekstra" /></label>
     <slot />
-    <p v-if="galat" class="galat-bidang">{{ galat }}</p>
+    <p v-if="galat" class="galat-bidang" role="alert">{{ galat }}</p>
     <p v-else-if="bantuan || $slots.bantuan" class="bantuan">
       <slot name="bantuan">{{ bantuan }}</slot>
     </p>

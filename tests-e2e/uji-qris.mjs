@@ -14,7 +14,7 @@
 //   4. Gambar pada rekening transfer ditolak, dengan pesan yang bisa dibaca.
 //   5. Rekening nonaktif: gambarnya tidak bisa dibuka penghuni.
 //
-// Pakai: node docs/uji/uji-qris.mjs
+// Pakai: node tests-e2e/uji-qris.mjs
 // Prasyarat: docker compose up, Chrome --remote-debugging-port=9222,
 // database sudah di-seed (migrate:fresh --seed).
 //

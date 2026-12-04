@@ -1,4 +1,5 @@
 import { ref, computed } from 'vue'
+import { simulasiTanggal } from './simulasi'
 
 const KUNCI_TOKEN = 'kos.token'
 
@@ -35,6 +36,7 @@ async function panggil(path, opsi = {}) {
     Accept: 'application/json',
     ...(opsi.body && !tanpaTipeIsi ? { 'Content-Type': 'application/json' } : {}),
     ...(token.value ? { Authorization: `Bearer ${token.value}` } : {}),
+    ...simulasiTanggal.header(),
     ...(opsi.headers || {}),
   }
 

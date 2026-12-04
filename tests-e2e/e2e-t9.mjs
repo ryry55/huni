@@ -5,7 +5,7 @@
 // bukan hanya lewat API, karena kebocoran yang paling berbahaya adalah yang
 // terlihat normal di API tetapi tampil di layar orang yang salah.
 //
-// Pakai: node docs/uji/e2e-t9.mjs
+// Pakai: node tests-e2e/e2e-t9.mjs
 // Prasyarat: docker compose up, Chrome --remote-debugging-port=9222,
 // database sudah di-seed (migrate:fresh --seed).
 //

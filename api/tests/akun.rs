@@ -20,6 +20,9 @@ async fn app() -> Option<axum::Router> {
         .with_target(false)
         .try_init();
     let url = std::env::var("DATABASE_URL").ok()?;
+    // Tes mengirim X-Forwarded-For untuk memisahkan IP; produksi menyetel ini
+    // hanya saat benar-benar di belakang proxy (temuan audit #10).
+    unsafe { std::env::set_var("HUNI_PERCAYA_PROXY", "1") };
     let pool = huni_api::buat_pool(&url).await;
     Some(router(AppState { db: pool }))
 }
@@ -982,4 +985,30 @@ async fn pemulihan_akun_dan_pdp() {
     assert_eq!(nama, "pengguna dihapus");
     assert_eq!(email, None);
     assert_eq!(hp, None);
+}
+
+/// Temuan audit #3: token login tidak boleh hidup selamanya di server.
+#[tokio::test]
+async fn token_login_kedaluwarsa_ditolak() {
+    let Some(mut app) = app().await else { return };
+    let Some(db) = pool().await else { return };
+
+    let a = penghuni_baru(&db, "kedaluwarsa").await;
+    let token = token_login(&mut app, &a.email, "password").await.unwrap();
+    assert_eq!(
+        json_get(&mut app, &token, "/api/me").await.0,
+        StatusCode::OK
+    );
+
+    let id: i64 = token.split('|').next().unwrap().parse().unwrap();
+    sqlx::query(
+        "UPDATE personal_access_tokens SET expires_at = now() - interval '1 day' WHERE id = $1",
+    )
+    .bind(id)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let (status, json) = json_get(&mut app, &token, "/api/me").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{json}");
 }

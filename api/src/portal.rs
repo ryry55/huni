@@ -15,14 +15,8 @@ use crate::fasilitas::galat_server;
 use crate::pengguna::{Pengguna, peran};
 use crate::rekening::{BarisRekening, resource as rekening_json};
 use crate::tagihan::{
-    BarisTagihan, SQL_TAGIHAN, demo_mode, muat_pembayaran, muat_rincian, tagihan_json,
+    BarisTagihan, SQL_TAGIHAN, demo_mode, hari_ini, muat_pembayaran, muat_rincian, tagihan_json,
 };
-
-fn hari_ini_wib() -> chrono::NaiveDate {
-    chrono::Utc::now()
-        .with_timezone(&chrono::FixedOffset::east_opt(7 * 3600).expect("offset WIB tetap"))
-        .date_naive()
-}
 
 /// GET /api/penghuni/tagihan — semua tagihan milik sendiri, termasuk batal.
 pub async fn tagihan(
@@ -41,7 +35,7 @@ pub async fn tagihan(
     let rincian = muat_rincian(&state.db, &rows).await?;
     // Relasi pembalik/penerima/verifikasi tidak dimuat di portal -> null.
     let pembayaran = muat_pembayaran(&state.db, &rows, false).await?;
-    let hari = hari_ini_wib();
+    let hari = hari_ini();
     let mut data = Vec::with_capacity(rows.len());
     for (i, r) in rows.iter().enumerate() {
         data.push(
@@ -64,7 +58,7 @@ pub async fn tagihan(
             "data": data,
             "meta": {
                 "tanggal_acuan": hari.to_string(),
-                "simulasi": false,
+                "simulasi": crate::simulasi::aktif(),
                 "demo_mode": demo_mode(),
             }
         })),

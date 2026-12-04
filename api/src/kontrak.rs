@@ -116,7 +116,7 @@ pub async fn simpan(
         // Laravel 'date': teks yang tidak bisa diurai → pesan validasi sama.
         galat_bidang("Tanggal masuk wajib diisi.", "tgl_masuk")
     })?;
-    let hari_ini = chrono::Local::now().date_naive();
+    let hari_ini = crate::tagihan::hari_ini();
     let batas = hari_ini + chrono::Duration::days(365);
     if tgl > batas {
         return Err(galat_bidang(
@@ -336,7 +336,7 @@ pub async fn akhiri(
         ));
     }
 
-    let hari_ini = chrono::Local::now().date_naive().to_string();
+    let hari_ini = crate::tagihan::hari_ini().to_string();
     let keluar = tgl_keluar.clone().unwrap_or(hari_ini);
 
     let mut tx = state.db.begin().await.map_err(galat_server)?;
@@ -474,7 +474,7 @@ pub async fn cron_mulai(
         );
     }
 
-    let tanggal = crate::gateway::hari_ini_wib();
+    let tanggal = crate::tagihan::hari_ini();
     let hasil = mulai_kontrak(&state, tanggal).await;
     let _ = sqlx::query("SELECT pg_advisory_unlock($1)")
         .bind(7_331_000_003_i64)

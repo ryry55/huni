@@ -316,6 +316,10 @@ onMounted(muat)
         @simpan="simpan"
       />
 
+      <p v-if="berlakuUntuk('tanggal_terbit')?.tanggal" class="lemah mungil">
+        Tagihan terbit tanggal {{ berlakuUntuk('tanggal_terbit').tanggal }} tiap bulan.
+      </p>
+
       <PanelKartu v-if="pratinjau" judul="Pratinjau denda">
         <template #keterangan>
           <p class="lemah mungil">
