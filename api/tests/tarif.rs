@@ -135,6 +135,58 @@ async fn tarif_dual_path_dan_duplikat() {
     assert_eq!(status, StatusCode::ACCEPTED, "{json}");
     assert_eq!(json["meta"]["diajukan"], true);
     let usulan_id = json["data"]["id"].as_i64().unwrap();
+    let ringkasan = json["data"]["ringkasan"].as_str().unwrap().to_string();
+
+    let (_, antrean_awal) = kirim(
+        &mut app,
+        Some(&t_pengelola),
+        Request::get("/api/usulan?status=menunggu")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    let usulan_json = antrean_awal["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|u| u["id"] == usulan_id)
+        .expect("usulan baru ada di antrean pengelola");
+    assert_eq!(usulan_json["status"], "menunggu");
+    assert_eq!(usulan_json["status_efektif"], "menunggu");
+
+    // Pengajuan usulan memberi tahu pemilik melalui kotak masuk dalam transaksi.
+    let (_, notifikasi) = kirim(
+        &mut app,
+        Some(&t_pemilik),
+        Request::get("/api/notifikasi").body(Body::empty()).unwrap(),
+    )
+    .await;
+    assert!(
+        notifikasi["data"].as_array().unwrap().iter().any(|n| {
+            n["peristiwa"] == "usulan.diajukan"
+                && n["judul"] == "Usulan perubahan menunggu keputusan"
+                && n["pesan"]
+                    == format!("Sari Pengelola mengusulkan: {ringkasan} Usulan ditutup otomatis dalam 7 hari.")
+        }),
+        "usulan #{usulan_id} tidak menimbulkan notifikasi pemilik: {notifikasi}"
+    );
+    let (_, notifikasi_pengusul) = kirim(
+        &mut app,
+        Some(&t_pengelola),
+        Request::get("/api/notifikasi").body(Body::empty()).unwrap(),
+    )
+    .await;
+    assert!(
+        !notifikasi_pengusul["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| {
+                n["peristiwa"] == "usulan.diajukan"
+                    && n["pesan"].as_str().is_some_and(|p| p.contains(&ringkasan))
+            }),
+        "pengusul tidak boleh menerima notifikasi usulannya sendiri: {notifikasi_pengusul}"
+    );
 
     // GET /tarif: riwayat hanya 1 baris (usulan belum diterapkan).
     let (_, daftar) = kirim(

@@ -34,7 +34,9 @@ pub async fn index(
                 u.dibuat_pada::text, u.diputuskan_pada::text, u.kedaluwarsa_pada::text, \
                 (SELECT name FROM users WHERE id = u.diajukan_oleh), \
                 (SELECT name FROM users WHERE id = u.diputuskan_oleh), \
-                u.payload \
+                u.payload, CASE WHEN u.status = 'menunggu' AND u.kedaluwarsa_pada < now() \
+                  THEN 'kedaluwarsa' ELSE u.status END, \
+                (u.status = 'menunggu' AND u.kedaluwarsa_pada >= now()) \
          FROM usulan_perubahan u",
     );
     let mut bind: Vec<i64> = Vec::new();
@@ -106,11 +108,21 @@ type BarisUsulan = (
     Option<String>,
     Option<String>,
     Option<Value>,
+    String,
+    bool,
 );
 
 fn usulan_json(r: &BarisUsulan) -> Value {
+    let label_tipe = match r.1.as_str() {
+        "tarif" => "Tarif sewa",
+        "kebijakan" => "Kebijakan",
+        "komponen" => "Komponen biaya",
+        _ => "Usulan",
+    };
     json!({
-        "id": r.0, "tipe": r.1, "ringkasan": r.2, "status": r.3, "alasan": r.4,
+        "id": r.0, "tipe": r.1, "ringkasan": r.2, "status": r.3,
+        "status_efektif": r.11, "bisa_diputuskan": r.12, "label_tipe": label_tipe,
+        "pengusul": r.8, "pemutus": r.9, "alasan": r.4,
         "diajukan_oleh": { "id": null, "nama": r.8 },
         "dibuat_pada": r.5, "diputuskan_pada": r.6, "kedaluwarsa_pada": r.7,
         "diputuskan_oleh": if r.9.is_some() { json!({ "id": null, "nama": r.9 }) } else { Value::Null },
@@ -174,7 +186,9 @@ async fn putuskan(
                 u.dibuat_pada::text, u.diputuskan_pada::text, u.kedaluwarsa_pada::text, \
                 (SELECT name FROM users WHERE id = u.diajukan_oleh), \
                 (SELECT name FROM users WHERE id = u.diputuskan_oleh), \
-                u.payload \
+                u.payload, CASE WHEN u.status = 'menunggu' AND u.kedaluwarsa_pada < now() \
+                  THEN 'kedaluwarsa' ELSE u.status END, \
+                (u.status = 'menunggu' AND u.kedaluwarsa_pada >= now()) \
          FROM usulan_perubahan u WHERE u.id = $1 FOR UPDATE",
     )
     .bind(usulan_id)
@@ -268,7 +282,9 @@ async fn muat_segar(state: &AppState, usulan_id: i64) -> Result<Value, (StatusCo
                 u.dibuat_pada::text, u.diputuskan_pada::text, u.kedaluwarsa_pada::text, \
                 (SELECT name FROM users WHERE id = u.diajukan_oleh), \
                 (SELECT name FROM users WHERE id = u.diputuskan_oleh), \
-                u.payload \
+                u.payload, CASE WHEN u.status = 'menunggu' AND u.kedaluwarsa_pada < now() \
+                  THEN 'kedaluwarsa' ELSE u.status END, \
+                (u.status = 'menunggu' AND u.kedaluwarsa_pada >= now()) \
          FROM usulan_perubahan u WHERE u.id = $1",
     )
     .bind(usulan_id)
@@ -323,9 +339,9 @@ fn ringkas(tipe: &str, payload: &Value) -> String {
             let nilai = payload["nilai"].as_i64().unwrap_or(0);
             let dari = payload["berlaku_dari"].as_str().unwrap_or("");
             format!(
-                "Tarif {} menjadi Rp {:?} per bulan sejak {}.",
+                "Tarif {} menjadi Rp {} per bulan sejak {}.",
                 kamar.map(|k| k.to_string()).unwrap_or_default(),
-                nilai,
+                crate::tagihan::format_rp(nilai).trim_start_matches("Rp "),
                 dari
             )
         }

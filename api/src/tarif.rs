@@ -845,7 +845,54 @@ async fn ajukan_202(
 ) -> Result<axum::response::Response, (StatusCode, Json<Value>)> {
     let mut tx = state.db.begin().await.map_err(galat_server)?;
     let id = usulan::ajukan(&mut tx, pengguna, tipe, payload).await?;
+    let ringkasan: String =
+        sqlx::query_scalar("SELECT ringkasan FROM usulan_perubahan WHERE id = $1")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(galat_server)?;
+    let penerima: Vec<(i64, String, String)> = sqlx::query_as(
+        "SELECT id, name, email FROM users WHERE peran = 'pemilik' AND id <> $1 ORDER BY id",
+    )
+    .bind(pengguna.user.id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(galat_server)?;
+    let pesan_notifikasi = format!(
+        "{} mengusulkan: {} Usulan ditutup otomatis dalam 7 hari.",
+        pengguna.user.name, ringkasan
+    );
+    let mut penerima_email = Vec::new();
+    for (user_id, nama, email) in &penerima {
+        crate::notifikasi::kirim_in_app(
+            &mut tx,
+            *user_id,
+            "usulan.diajukan",
+            "Usulan perubahan menunggu keputusan",
+            &pesan_notifikasi,
+            Some("/pemilik/persetujuan"),
+        )
+        .await
+        .map_err(galat_server)?;
+        if crate::notifikasi::kanal_aktif(&mut tx, *user_id, "usulan.diajukan", "email")
+            .await
+            .map_err(galat_server)?
+        {
+            penerima_email.push((nama.clone(), email.clone()));
+        }
+    }
     tx.commit().await.map_err(galat_server)?;
+    for (nama, email) in penerima_email {
+        let _ = crate::email::kirim_notifikasi(
+            &email,
+            &nama,
+            "usulan.diajukan",
+            "Usulan perubahan menunggu keputusan",
+            &pesan_notifikasi,
+            Some("/pemilik/persetujuan"),
+        )
+        .await;
+    }
     let ringkasan = usulan_muat_ringkasan(state, id).await?;
     Ok((
         StatusCode::ACCEPTED,

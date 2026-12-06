@@ -741,3 +741,60 @@ web, perilaku runtime Vercel. Rate limiter lintas-instance tetap
   keempat di branch terpisah; rate limiter lintas-instance; verifikasi
   runtime Vercel setelah merge/deploy. E2E yang memerlukan `docker compose`
   perlu harness/recipe lokal yang sesuai stack Rust ini.
+
+### Hasil audit keempat — implementasi lokal (`perbaikan/audit-3`, 6 Des 2026)
+
+- `api/src/tarif.rs`: usulan kini memilih pemilik saja; notifikasi in-app dan
+  pembacaan preferensi email dilakukan dalam transaksi yang sama dengan usulan.
+  Email yang diaktifkan dikirim setelah commit, sehingga kegagalan SMTP tidak
+  membatalkan usulan. Preferensi email default `usulan.diajukan` tetap mengikuti
+  paritas Laravel (aktif), dan preferensi tersimpan yang menonaktifkannya menang.
+- `api/src/email.rs`: transport SMTP dipakai ulang untuk pesan domain polos dan
+  tautan akun. URL publik tetap wajib untuk email, dan kegagalan transport
+  ditangkap sebagai hasil `false`.
+- Regresi `api/tests/tarif.rs` memeriksa notifikasi pemilik, judul, dan pesan
+  berdasarkan ringkasan usulan yang tersimpan. SMTP nyata ke Mailpit juga
+  dicoba (`localhost:1025`): email usulan diterima di Mailpit, alamat penerima
+  adalah pemilik, dan email tautan akun tetap bekerja.
+- Audit lanjutan pada `api/src/portal.rs` dan `api/src/kebijakan.rs` serta tes
+  `portal`/`tarif` tidak menemukan temuan baru yang terkonfirmasi.
+- `cargo fmt --all -- --check` dan `cargo clippy --all-targets -- -D warnings`
+  lulus. Tes relevan `tarif`, `notifikasi`, dan `portal` lulus (5/5, 1/1,
+  1/1); dengan SMTP Mailpit terkonfigurasi, `tarif` lulus 5/5.
+- Gate semua tes API hijau setelah DB uji di-reset (`DROP SCHEMA public
+  CASCADE` + `0001_baseline.sql` + `tests-e2e/seed.sql`): `cargo test --tests`
+  EXIT=0, 19 suite / 74 tes lulus tanpa kegagalan. Kegagalan yang sempat
+  terlihat pada `pembayaran::rekap_hunian_menghitung_hari_kamar_unik` dan
+  `kerusakan::penghuni_tanpa_kontrak_ditolak_jelas` adalah polusi data
+  antar-run di DB uji bersama (baris kontrak/laporan sisa run sebelumnya),
+  bukan bug aplikasi — setelah reset bersih keduanya lulus tanpa perubahan
+  tes. Tes selanjutnya perlu reset DB ulang karena tabelnya append-only.
+- Commit audit keempat: `189bc0e`; dipush sebagai `perbaikan/audit-3` dan PR
+  terpisah #22. PR #22 ditargetkan ke `perbaikan/audit-2` agar perubahan audit
+  keempat baru masuk setelah PR #21; PR #21 tetap OPEN dan tidak di-merge.
+- E2E T25 diulang dengan DB bersih dan harness lokal (API `:8080`, Vite `:5173`,
+  Mailpit, Chrome CDP): **30/30 lulus**, termasuk notifikasi in-app, email
+  pemilik, persistensi status terbaca, dan preferensi kanal.
+- Triage E2E pada DB bersih dan harness lokal: T25 **30/30 lulus**; T26
+  **32/32 asersi lulus**, proses berakhir 1 hanya karena cleanup kedaluwarsa
+  memanggil `docker compose` yang tidak tersedia; T27 **22/23** (aktivasi,
+  reset token, login, dan respons privasi lulus; satu asersi mengharapkan
+  `HH:MM WIB`, sedangkan templat yang benar menyebut masa berlaku “60 menit”);
+  R3 **50/50 lulus** dengan `DEMO_MODE=1`; T9 **25/26**, satu asersi mengharap
+  `/api/tagihan` 403 untuk penghuni, sementara endpoint mengembalikan 200 berisi
+  hanya tagihan miliknya. Endpoint terpisah `/api/penghuni/tagihan` juga hanya
+  menampilkan data sendiri; tidak ada kebocoran data. Tes tidak diubah.
+- Triase T26 menemukan bug aplikasi: respons antrean kehilangan `status_efektif`,
+  `bisa_diputuskan`, `label_tipe`, `pengusul`, dan `pemutus` yang dipakai UI;
+  ringkasan tarif juga tanpa pemisah ribuan. Serializer API sudah diperbaiki
+  dan regresi ditambah di `api/tests/tarif.rs`. T26 diulang: seluruh 32 asersi
+  lulus, termasuk lihat antrean, larangan pengelola memutuskan, approval,
+  rejection, audit dan tarif sesudah approval. Cleanup expired tetap terblokir
+  recipe Docker Compose lawas.
+- CI PR #22 pada head `189bc0e` lulus: API fmt/clippy/test, Web, Semgrep, dan
+  API smoke. Setelah perbaikan serializer T26, gate lokal bersih lulus:
+  `cargo fmt --all -- --check`, Clippy `-D warnings`, `cargo test --tests`
+  EXIT=0 (19 suite / 74 tes), dengan DB uji di-reset ke baseline + seed. Commit
+  perubahan baru perlu dipush agar CI memvalidasi head terbaru.
+- Jalur S3/MinIO tetap terblokir image pull; verifikasi produksi Vercel menunggu
+  merge/deploy. Rate limiter lintas-instance belum dimulai.
