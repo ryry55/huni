@@ -769,6 +769,25 @@ web, perilaku runtime Vercel. Rate limiter lintas-instance tetap
   antar-run di DB uji bersama (baris kontrak/laporan sisa run sebelumnya),
   bukan bug aplikasi — setelah reset bersih keduanya lulus tanpa perubahan
   tes. Tes selanjutnya perlu reset DB ulang karena tabelnya append-only.
-- Status kerja saat catatan ini dibuat: perubahan audit keempat belum di-commit
-  atau dipush. Jalur S3/MinIO dan E2E browser penuh tetap belum diverifikasi;
-  PR #21 tidak disentuh dan tidak di-merge.
+- Commit audit keempat: `189bc0e`; dipush sebagai `perbaikan/audit-3` dan PR
+  terpisah #22. PR #22 ditargetkan ke `perbaikan/audit-2` agar perubahan audit
+  keempat baru masuk setelah PR #21; PR #21 tetap OPEN dan tidak di-merge.
+- E2E T25 diulang dengan DB bersih dan harness lokal (API `:8080`, Vite `:5173`,
+  Mailpit, Chrome CDP): **30/30 lulus**, termasuk notifikasi in-app, email
+  pemilik, persistensi status terbaca, dan preferensi kanal.
+- Triase ulang pada DB yang sama (run ini tidak bersih di antara skrip):
+  T26 **23/32**, T27 **22/23**, R3 **46/50**, T9 **23/26**. Hasil ini belum
+  boleh disebut gate bersih: skrip append-only berbagi DB dan sebagian cleanup
+  E2E berhenti karena recipe `docker compose` tidak tersedia. T26 perlu
+  dipisah ulang dengan reset DB sebelum diagnosis antrean/approval; T27
+  kegagalannya menguji format isi email reset (ekspektasi `HH:MM WIB` versus
+  isi yang terlihat pada run), bukan kegagalan token/reset; R3 gagal pada
+  pembayaran simulasi/denda; T9 menunjukkan denda aktual Rp210.000 dan
+  `/tagihan` menjawab 200 dengan daftar yang terfilter untuk penghuni, berbeda
+  dari ekspektasi skrip 403. Jangan ubah tes sebelum kontrak endpoint dan data
+  uji tersebut diputuskan/ditriase tersendiri.
+- CI PR #22 pada head `189bc0e` lulus: API fmt/clippy/test, Web, Semgrep, dan
+  API smoke. Setelah base PR diganti ke `perbaikan/audit-2`, verifikasi status
+  CI PR #22 lagi sebelum merge.
+- Jalur S3/MinIO tetap terblokir image pull; verifikasi produksi Vercel menunggu
+  merge/deploy. Rate limiter lintas-instance belum dimulai.
