@@ -775,19 +775,26 @@ web, perilaku runtime Vercel. Rate limiter lintas-instance tetap
 - E2E T25 diulang dengan DB bersih dan harness lokal (API `:8080`, Vite `:5173`,
   Mailpit, Chrome CDP): **30/30 lulus**, termasuk notifikasi in-app, email
   pemilik, persistensi status terbaca, dan preferensi kanal.
-- Triase ulang pada DB yang sama (run ini tidak bersih di antara skrip):
-  T26 **23/32**, T27 **22/23**, R3 **46/50**, T9 **23/26**. Hasil ini belum
-  boleh disebut gate bersih: skrip append-only berbagi DB dan sebagian cleanup
-  E2E berhenti karena recipe `docker compose` tidak tersedia. T26 perlu
-  dipisah ulang dengan reset DB sebelum diagnosis antrean/approval; T27
-  kegagalannya menguji format isi email reset (ekspektasi `HH:MM WIB` versus
-  isi yang terlihat pada run), bukan kegagalan token/reset; R3 gagal pada
-  pembayaran simulasi/denda; T9 menunjukkan denda aktual Rp210.000 dan
-  `/tagihan` menjawab 200 dengan daftar yang terfilter untuk penghuni, berbeda
-  dari ekspektasi skrip 403. Jangan ubah tes sebelum kontrak endpoint dan data
-  uji tersebut diputuskan/ditriase tersendiri.
+- Triage E2E pada DB bersih dan harness lokal: T25 **30/30 lulus**; T26
+  **32/32 asersi lulus**, proses berakhir 1 hanya karena cleanup kedaluwarsa
+  memanggil `docker compose` yang tidak tersedia; T27 **22/23** (aktivasi,
+  reset token, login, dan respons privasi lulus; satu asersi mengharapkan
+  `HH:MM WIB`, sedangkan templat yang benar menyebut masa berlaku “60 menit”);
+  R3 **50/50 lulus** dengan `DEMO_MODE=1`; T9 **25/26**, satu asersi mengharap
+  `/api/tagihan` 403 untuk penghuni, sementara endpoint mengembalikan 200 berisi
+  hanya tagihan miliknya. Endpoint terpisah `/api/penghuni/tagihan` juga hanya
+  menampilkan data sendiri; tidak ada kebocoran data. Tes tidak diubah.
+- Triase T26 menemukan bug aplikasi: respons antrean kehilangan `status_efektif`,
+  `bisa_diputuskan`, `label_tipe`, `pengusul`, dan `pemutus` yang dipakai UI;
+  ringkasan tarif juga tanpa pemisah ribuan. Serializer API sudah diperbaiki
+  dan regresi ditambah di `api/tests/tarif.rs`. T26 diulang: seluruh 32 asersi
+  lulus, termasuk lihat antrean, larangan pengelola memutuskan, approval,
+  rejection, audit dan tarif sesudah approval. Cleanup expired tetap terblokir
+  recipe Docker Compose lawas.
 - CI PR #22 pada head `189bc0e` lulus: API fmt/clippy/test, Web, Semgrep, dan
-  API smoke. Setelah base PR diganti ke `perbaikan/audit-2`, verifikasi status
-  CI PR #22 lagi sebelum merge.
+  API smoke. Setelah perbaikan serializer T26, gate lokal bersih lulus:
+  `cargo fmt --all -- --check`, Clippy `-D warnings`, `cargo test --tests`
+  EXIT=0 (19 suite / 74 tes), dengan DB uji di-reset ke baseline + seed. Commit
+  perubahan baru perlu dipush agar CI memvalidasi head terbaru.
 - Jalur S3/MinIO tetap terblokir image pull; verifikasi produksi Vercel menunggu
   merge/deploy. Rate limiter lintas-instance belum dimulai.

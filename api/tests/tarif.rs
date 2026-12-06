@@ -137,6 +137,23 @@ async fn tarif_dual_path_dan_duplikat() {
     let usulan_id = json["data"]["id"].as_i64().unwrap();
     let ringkasan = json["data"]["ringkasan"].as_str().unwrap().to_string();
 
+    let (_, antrean_awal) = kirim(
+        &mut app,
+        Some(&t_pengelola),
+        Request::get("/api/usulan?status=menunggu")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    let usulan_json = antrean_awal["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|u| u["id"] == usulan_id)
+        .expect("usulan baru ada di antrean pengelola");
+    assert_eq!(usulan_json["status"], "menunggu");
+    assert_eq!(usulan_json["status_efektif"], "menunggu");
+
     // Pengajuan usulan memberi tahu pemilik melalui kotak masuk dalam transaksi.
     let (_, notifikasi) = kirim(
         &mut app,
