@@ -194,6 +194,20 @@ async fn putuskan(
             Json(json!({ "message": "Usulan ini sudah diputuskan." })),
         ));
     }
+    let kedaluwarsa: bool =
+        sqlx::query_scalar("SELECT kedaluwarsa_pada < now() FROM usulan_perubahan WHERE id = $1")
+            .bind(usulan_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(galat_server)?;
+    if kedaluwarsa {
+        return Err((
+            StatusCode::CONFLICT,
+            Json(json!({
+                "message": "Usulan ini sudah kedaluwarsa. Minta pengelola mengajukan ulang."
+            })),
+        ));
+    }
 
     // Payload sudah divalidasi saat diajukan — tidak divalidasi ulang.
     let payload = u.10.clone().unwrap_or(json!({}));
@@ -284,13 +298,7 @@ pub(crate) async fn ajukan(
     .bind(HARI_KEDALUWARSA)
     .fetch_one(&mut **tx)
     .await
-    .map_err(|e| {
-        if e.to_string().contains("23505") {
-            (StatusCode::CONFLICT, Json(json!({ "message": "Usulan ini sudah ada." })))
-        } else {
-            galat_server(e)
-        }
-    })?;
+    .map_err(galat_server)?;
 
     // Jejak ditulis saat diajukan, bukan saat disetujui: usulan yang tidak
     // pernah diputuskan tetap meninggalkan jejak bahwa ia pernah ada.

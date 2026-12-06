@@ -1012,3 +1012,44 @@ async fn token_login_kedaluwarsa_ditolak() {
     let (status, json) = json_get(&mut app, &token, "/api/me").await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{json}");
 }
+
+/// Regresi #6: baris users bisa tersimpan dengan kapital (data lama/impor);
+/// lupa-sandi tetap harus menemukannya lewat lower(email).
+#[tokio::test]
+async fn lupa_sandi_menemukan_email_kapital() {
+    let Some(mut app) = app().await else {
+        eprintln!("skip: DATABASE_URL tidak disetel");
+        return;
+    };
+    let db = pool().await.unwrap();
+    let email = format!("Lupa{}@Huni.Test", acak());
+    let (user_id,): (i64,) = sqlx::query_as(
+        "INSERT INTO users (name, email, password, peran, email_verified_at, wajib_ganti_sandi, \
+                created_at, updated_at) \
+         SELECT $1, $2, password, 'penghuni', now(), false, now(), now() \
+         FROM users WHERE email = 'penghuni@kos.test' RETURNING id",
+    )
+    .bind("Uji Email Kapital")
+    .bind(&email)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+
+    let (status, json) = json_req(
+        &mut app,
+        None,
+        "POST",
+        "/api/lupa-sandi",
+        json!({ "email": email.to_lowercase() }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    let ada: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM token_akun WHERE user_id = $1 AND jenis = 'reset')",
+    )
+    .bind(user_id)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert!(ada, "token reset tidak ditulis untuk email kapital");
+}

@@ -74,6 +74,11 @@ password `password` for all (documented demo accounts, see SPEC). Set
 | `MIDTRANS_IS_PRODUCTION` | no | `true` uses the production Snap host |
 | `MIDTRANS_SNAP_URL` | no | override the Snap endpoint |
 | `MIDTRANS_KEDALUWARSA_MENIT` | no | payment link lifetime, default 1440 |
+| `SMTP_HOST` / `SMTP_PORT` | account email | SMTP server and port; default port 587 |
+| `SMTP_TLS` | no | `starttls` (default), `tls`, or `none` for local Mailpit |
+| `SMTP_USERNAME` / `SMTP_PASSWORD` | no | SMTP credentials; omit for unauthenticated SMTP |
+| `MAIL_FROM` | account email | Sender mailbox, for example `Huni <noreply@example.com>` |
+| `HUNI_PUBLIC_URL` | account email | Required public web URL used in activation/reset links |
 | `BACKUP_BUCKET` / `BACKUP_ENDPOINT` | backup | S3-compatible bucket and endpoint (R2) |
 | `BACKUP_ACCESS_KEY_ID` / `BACKUP_SECRET_ACCESS_KEY` | backup | R2 credentials |
 | `BACKUP_REGION` | no | default `auto` |

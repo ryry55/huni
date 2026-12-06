@@ -339,6 +339,48 @@ async fn pengelola_ubah_batalkan_aktivasi_dan_kirim_ulang() {
 }
 
 #[tokio::test]
+async fn pengelola_email_legacy_case_insensitive() {
+    let Some(mut app) = app().await else {
+        eprintln!("skip");
+        return;
+    };
+    let Some(db) = pool().await else {
+        eprintln!("skip");
+        return;
+    };
+    let t = token("pemilik@kos.test").await.unwrap();
+    let email = format!("legacy{}@huni.test", acak());
+    let (_, json) = buat_pengelola(&mut app, &t, &email, json!(["kelola_kamar"])).await;
+    let id = json["data"]["id"].as_i64().unwrap();
+    let legacy = format!("LegacyPengelola{}@HUNI.TEST", acak());
+    sqlx::query("UPDATE users SET email = $1 WHERE id = $2")
+        .bind(&legacy)
+        .bind(id)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    let (status, json) = kirim(
+        &mut app,
+        Some(&t),
+        Request::put(format!("/api/pengelola/{id}"))
+            .header("content-type", "application/json")
+            .body(Body::from(
+                json!({
+                    "nama": "Kelola Lama",
+                    "email": legacy.to_lowercase(),
+                    "wewenang": ["kelola_kamar"]
+                })
+                .to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    assert_eq!(json["meta"]["tautan_aktivasi_terkirim"], Value::Null);
+}
+
+#[tokio::test]
 async fn pengelola_cabut_akses_bukan_hapus_baris() {
     let Some(mut app) = app().await else {
         eprintln!("skip");

@@ -36,6 +36,7 @@ import {
   jalankan,
   pastikanKebijakan,
   teksMemuat,
+  teksMenyebutAngka,
 } from './_cdp.mjs'
 
 const NAMA = 'Kos Uji Melati'
@@ -106,12 +107,12 @@ jalankan(async () => {
     )
     lapor(
       'pratinjau denda menampilkan angka dari server',
-      adaPratinjau && teksMemuat(pratinjau, '45.000'),
+      adaPratinjau && teksMenyebutAngka(pratinjau, 45_000),
       (pratinjau || '').slice(0, 200),
     )
     lapor(
       'pratinjau menyebut plafon, bukan hanya denda berjalan',
-      teksMemuat(pratinjau, '450.000'),
+      teksMenyebutAngka(pratinjau, 450_000),
       (pratinjau || '').slice(0, 200),
     )
 

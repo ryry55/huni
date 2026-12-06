@@ -569,6 +569,9 @@ pub async fn sandi(
     Path(id): Path<i64>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<Value>)> {
     peran(&pengguna, &["pemilik", "pengelola"])?;
+    // Membaca sandi plaintext sama sensitifnya dengan menulisnya: pengelola
+    // tanpa wewenang kelola_kamar tidak boleh membacanya.
+    wewenang(&state, &pengguna, "kelola_kamar").await?;
     let row: Option<(i64, Option<String>)> =
         sqlx::query_as("SELECT id, sandi FROM perangkat WHERE id = $1")
             .bind(id)

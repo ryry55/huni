@@ -33,10 +33,13 @@ impl IntoResponse for ApiError {
             ),
             Self::TooManyAttempts(detik) => (StatusCode::TOO_MANY_REQUESTS, pesan_tunggu(detik)),
             Self::Unauthorized => (StatusCode::UNAUTHORIZED, "Tidak terautentikasi.".into()),
-            Self::Internal(_) => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Kesalahan server.".into(),
-            ),
+            Self::Internal(e) => {
+                tracing::error!("api internal: {e}");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Kesalahan server.".into(),
+                )
+            }
         };
         (
             status,

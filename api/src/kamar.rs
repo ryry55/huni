@@ -1,7 +1,7 @@
 //! Kamar endpoints â€” KamarController + KamarResource parity (T2, REV-DAT-05).
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, RawQuery, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use serde_json::{Value, json};
@@ -94,8 +94,21 @@ pub async fn tarif_berlaku(
     State(state): State<AppState>,
     pengguna: Pengguna,
     Path(id): Path<i64>,
+    RawQuery(q): RawQuery,
 ) -> Result<impl IntoResponse, (StatusCode, Json<Value>)> {
     peran(&pengguna, &["pemilik", "pengelola"])?;
+    let tanggal = q
+        .as_deref()
+        .and_then(|q| {
+            q.split('&').find_map(|kv| {
+                let (k, v) = kv.split_once('=')?;
+                (k == "tanggal").then(|| v.to_string())
+            })
+        })
+        .unwrap_or_else(|| crate::tagihan::hari_ini().to_string());
+    if chrono::NaiveDate::parse_from_str(&tanggal, "%Y-%m-%d").is_err() {
+        return Err(galat_bidang("Format tanggal harus YYYY-MM-DD.", "tanggal"));
+    }
     let ada: Option<i64> = sqlx::query_scalar("SELECT id FROM kamar WHERE id = $1")
         .bind(id)
         .fetch_optional(&state.db)
@@ -109,10 +122,11 @@ pub async fn tarif_berlaku(
     }
     let t: Option<(String, String)> = sqlx::query_as(
         "SELECT nilai::text, berlaku_dari::text FROM tarif_sewa \
-         WHERE kamar_id = $1 AND berlaku_dari <= CURRENT_DATE \
+         WHERE kamar_id = $1 AND berlaku_dari <= $2::date \
          ORDER BY berlaku_dari DESC, id DESC LIMIT 1",
     )
     .bind(id)
+    .bind(&tanggal)
     .fetch_optional(&state.db)
     .await
     .map_err(galat_server)?;
@@ -184,10 +198,11 @@ pub async fn simpan(
     .await
     .map_err(|e| galat_unik(e, "nomor"))?;
 
-    catat(
+    crate::fasilitas::catat_entitas(
         &mut tx,
         &pengguna,
         "kamar.tambah",
+        "kamar",
         id,
         None,
         &nilai_baru(&nomor, &tipe, "kosong", &catatan),
@@ -322,10 +337,11 @@ pub async fn ubah(
     }
 
     if !lama.is_empty() {
-        catat(
+        crate::fasilitas::catat_entitas(
             &mut tx,
             &pengguna,
             "kamar.ubah",
+            "kamar",
             id,
             Some(Value::Object(lama)),
             &Value::Object(baru),
@@ -386,32 +402,6 @@ fn nilai_baru(
     catatan: &Option<String>,
 ) -> Value {
     json!({ "nomor": nomor, "tipe": tipe, "status_huni": status_huni, "catatan": catatan })
-}
-
-/// PencatatAudit parity: same transaction as the change it records, aktor
-/// frozen from the session.
-async fn catat(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    aktor: &Pengguna,
-    aksi: &str,
-    entitas_id: i64,
-    nilai_lama: Option<Value>,
-    nilai_baru: &Value,
-) -> Result<(), (StatusCode, Json<Value>)> {
-    sqlx::query(
-        "INSERT INTO log_audit (aktor_id, aktor_nama, aksi, entitas, entitas_id, nilai_lama, nilai_baru, dibuat_pada) \
-         VALUES ($1, $2, $3, 'kamar', $4, $5, $6, now())",
-    )
-    .bind(aktor.user.id)
-    .bind(&aktor.user.name)
-    .bind(aksi)
-    .bind(entitas_id)
-    .bind(nilai_lama)
-    .bind(nilai_baru)
-    .execute(&mut **tx)
-    .await
-    .map_err(galat_server)?;
-    Ok(())
 }
 
 fn galat_bidang(pesan: &str, bidang: &str) -> (StatusCode, Json<Value>) {

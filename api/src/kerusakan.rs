@@ -317,6 +317,12 @@ pub async fn simpan_penghuni(
             "deskripsi",
         ));
     }
+    if deskripsi.len() > 2000 {
+        return Err(galat_bidang(
+            "Penjelasan kerusakan maksimal 2000 huruf.",
+            "deskripsi",
+        ));
+    }
     let (kamar_id, nomor, status_lama): (i64, String, String) = sqlx::query_as(
         "SELECT ko.kamar_id, (SELECT nomor FROM kamar WHERE id = ko.kamar_id), \
                 (SELECT status_huni FROM kamar WHERE id = ko.kamar_id) \
@@ -450,7 +456,7 @@ pub async fn lampiran(
         return Err(galat_tanda_tangan());
     };
     let dihitung = hitung_sig(id, &exp)?;
-    if !konstan_sama(dihitung.as_bytes(), sig.as_bytes()) {
+    if !crate::gateway::sama_waktu(dihitung.as_bytes(), sig.as_bytes()) {
         return Err(galat_tanda_tangan());
     }
     let exp: i64 = exp.parse().map_err(|_| galat_tanda_tangan())?;
@@ -561,13 +567,6 @@ fn galat_server_umum() -> (StatusCode, Json<Value>) {
         StatusCode::BAD_REQUEST,
         Json(json!({ "message": "Berkas tidak terbaca." })),
     )
-}
-
-fn konstan_sama(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
 fn pecah_query(q: Option<&str>) -> (Option<String>, Option<String>) {

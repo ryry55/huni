@@ -103,6 +103,14 @@ const gambarTampil = computed(() => {
   return disunting.value?.gambar_path || ''
 })
 
+function lepasPratinjau() {
+  const lama = pratinjauGambar.value
+  pratinjauGambar.value = ''
+  if (lama.startsWith('blob:')) {
+    URL.revokeObjectURL(lama)
+  }
+}
+
 function pilihGambar(peristiwa) {
   const berkas = peristiwa.target.files?.[0]
 
@@ -111,7 +119,7 @@ function pilihGambar(peristiwa) {
 
   if (!berkas) {
     berkasGambar.value = null
-    pratinjauGambar.value = ''
+    lepasPratinjau()
     return
   }
 
@@ -121,7 +129,7 @@ function pilihGambar(peristiwa) {
   if (berkas.size > batasGambar.value) {
     galatBerkas.value = `Gambar ${Math.round(berkas.size / 1024)} kB melebihi batas ${Math.round(batasGambar.value / 1024 / 1024)} MB.`
     berkasGambar.value = null
-    pratinjauGambar.value = ''
+    lepasPratinjau()
     peristiwa.target.value = ''
     return
   }
@@ -129,7 +137,7 @@ function pilihGambar(peristiwa) {
   if (!mimeGambar.value.includes(berkas.type)) {
     galatBerkas.value = 'Format tidak didukung. Pakai PNG, JPG, atau WEBP.'
     berkasGambar.value = null
-    pratinjauGambar.value = ''
+    lepasPratinjau()
     peristiwa.target.value = ''
     return
   }
@@ -138,12 +146,13 @@ function pilihGambar(peristiwa) {
   // `URL.createObjectURL` dipakai, bukan pembacaan base64: pratinjau hanya
   // untuk dilihat, dan base64 sebuah foto 400 kB menjadi ~550 kB string yang
   // ditahan di memori sampai halaman ditutup.
+  lepasPratinjau()
   pratinjauGambar.value = URL.createObjectURL(berkas)
 }
 
 function buangGambar() {
   berkasGambar.value = null
-  pratinjauGambar.value = ''
+  lepasPratinjau()
   hapusGambar.value = true
   galatBerkas.value = ''
 }
@@ -175,7 +184,7 @@ function kosongkan() {
   }
   berkasGambar.value = null
   hapusGambar.value = false
-  pratinjauGambar.value = ''
+  lepasPratinjau()
   galatBerkas.value = ''
   galatSimpan.value = ''
   galatBidang.value = {}
@@ -193,7 +202,7 @@ function sunting(r) {
   }
   berkasGambar.value = null
   hapusGambar.value = false
-  pratinjauGambar.value = ''
+  lepasPratinjau()
   galatBerkas.value = ''
   galatSimpan.value = ''
   galatBidang.value = {}

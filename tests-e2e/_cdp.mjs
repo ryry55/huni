@@ -47,6 +47,19 @@ export function teksMemuat(teks, potongan) {
   return teks.replace(/\s+/g, ' ').includes(potongan)
 }
 
+/**
+ * Angka utuh di teks, bukan potongan: `teksMemuat('Rp 15.000.000', '15.000')`
+ * juga cocok, sehingga regresi 1000x lolos. Bandingkan nilai setiap deret
+ * angka ribuan, bukan awalan string.
+ */
+export function teksMenyebutAngka(teks, angka) {
+  if (typeof teks !== 'string') return false
+  const target = Number(angka)
+  return [...teks.matchAll(/\d+(?:\.\d{3})*/g)].some(
+    (m) => Number(m[0].replace(/\./g, '')) === target,
+  )
+}
+
 /** Untuk pola yang memang perlu regex. Regex-nya hidup di berkas ini saja. */
 
 /** Rupiah dengan titik ribuan, mis. 1.500.000 - untuk pesan kegagalan. */
