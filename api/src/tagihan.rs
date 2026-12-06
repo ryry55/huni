@@ -928,6 +928,9 @@ pub async fn index(
     pengguna: Pengguna,
     RawQuery(q): RawQuery,
 ) -> Result<impl IntoResponse, (StatusCode, Json<Value>)> {
+    // Paritas routes/api.php: /tagihan digembok pemilik+pengelola — daftar
+    // milik penghuni ada di endpoint terpisah /penghuni/tagihan.
+    peran(&pengguna, &["pemilik", "pengelola"])?;
     let params: Vec<(String, String)> = q.as_deref().map(urlencoded).unwrap_or_default();
 
     let mut syarat = String::new();

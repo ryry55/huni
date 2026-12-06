@@ -798,3 +798,26 @@ web, perilaku runtime Vercel. Rate limiter lintas-instance tetap
   perubahan baru perlu dipush agar CI memvalidasi head terbaru.
 - Jalur S3/MinIO tetap terblokir image pull; verifikasi produksi Vercel menunggu
   merge/deploy. Rate limiter lintas-instance belum dimulai.
+- **Merge**: PR #21 (`perbaikan/audit-2`) lalu PR #22 (`perbaikan/audit-3`,
+  setelah rebase ke main) keduanya di-merge ke `main` dengan CI GitHub hijau
+  pada head `6d1a017` (API, Web, Semgrep, API smoke). Check "Vercel" merah pada
+  PR berasal dari Git integration Vercel yang diaktifkan manual — repo
+  menetapkan deploy hanya lewat CI (`deploy.yml` + `VERCEL_TOKEN`), dan
+  `VERCEL_TOKEN` belum diatur GitHub sehingga deploy CI sengaja dilewati
+  (lihat langkah Vercel di bawah).
+- **Keputusan paritas T27** (riset `project_rpl`): blade Laravel
+  `email/tautan-akun.blade.php` menyebut tenggat eksplisit
+  `{{ berlakuSampai->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB`,
+  bukan durasi. E2E benar, template Rust salah — `email.rs` diubah memakai
+  helper `tenggat_wib()` + unit tes format. Menit mengikuti penulis token
+  (aktivasi 7 hari, reset 60 menit).
+- **Keputusan paritas T9** (riset `project_rpl`): `routes/api.php` menggembok
+  `/tagihan` ke `pemilik,pengelola` via `PastikanPeran` (403 sengaja);
+  daftar milik penghuni ada di endpoint terpisah `/penghuni/tagihan`. E2E
+  benar, API Rust salah — `tagihan::index` kini memanggil `peran(&["pemilik",
+  "pengelola"])?` + regresi `tagihan_index_menolak_penghuni` di
+  `api/tests/skeleton.rs`.
+- **Cleanup E2E**: recipe `sql()` `docker compose exec db` (Laravel lama,
+  user `kos`) di `e2e-t26.mjs`/`e2e-t27.mjs` diganti `docker exec huni-test-db
+  psql -U huni -d huni_test` — skrip keluar dengan kode benar setelah semua
+  asersi lulus.

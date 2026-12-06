@@ -80,6 +80,17 @@ async fn kirim_pesan(email: &str, subject: &str, body: &str, konteks: &str) -> b
     true
 }
 
+/// Tenggat tautan akun dalam tz WIB — format `d/m/Y H:i` paritas blade.
+fn tenggat_wib(menit: i64) -> String {
+    let wib = chrono::FixedOffset::east_opt(7 * 3600).expect("offset WIB tetap");
+    chrono::Utc::now()
+        .checked_add_signed(chrono::Duration::minutes(menit))
+        .expect("tenggat tautan tidak meluap")
+        .with_timezone(&wib)
+        .format("%d/%m/%Y %H:%M")
+        .to_string()
+}
+
 /// Send account links through a provider-neutral SMTP configuration.
 pub(crate) async fn kirim_tautan(email: &str, nama: &str, jenis: &str, token: &str) -> bool {
     let Ok(base) = std::env::var("HUNI_PUBLIC_URL") else {
@@ -97,13 +108,12 @@ pub(crate) async fn kirim_tautan(email: &str, nama: &str, jenis: &str, token: &s
     } else {
         "Atur ulang sandi Huni"
     };
-    let masa = if jenis == "aktivasi" {
-        "7 hari"
-    } else {
-        "60 menit"
-    };
+    // Paritas blade tautan-akun: tenggat eksplisit, bukan durasi. Menit sama
+    // dengan yang dipakai pemanggil saat menulis token (7 hari / 60 menit).
+    let menit = if jenis == "aktivasi" { 60 * 24 * 7 } else { 60 };
+    let tenggat = tenggat_wib(menit);
     let isi = format!(
-        "Halo {nama},\n\nBuka tautan berikut untuk {judul_text}:\n{tautan}\n\nTautan ini berlaku selama {masa} dan hanya dapat dipakai sekali.\n\nJika Anda tidak meminta email ini, abaikan pesan ini.",
+        "Halo {nama},\n\nBuka tautan berikut untuk {judul_text}:\n{tautan}\n\nTautan ini berlaku sampai {tenggat} WIB dan hanya bisa dipakai satu kali.\n\nJika Anda tidak meminta email ini, abaikan pesan ini.",
         judul_text = judul.to_lowercase(),
     );
     kirim_pesan(email, judul, &isi, &format!("jenis={jenis}")).await
@@ -138,4 +148,25 @@ pub(crate) async fn kirim_notifikasi(
         None => format!("Halo {nama},\n\n{pesan}"),
     };
     kirim_pesan(email, judul, &isi, &format!("peristiwa={peristiwa}")).await
+}
+
+#[cfg(test)]
+mod tes {
+    use super::tenggat_wib;
+
+    /// Paritas blade tautan-akun: `dd/mm/yyyy HH:MM` (WIB), bukan durasi.
+    #[test]
+    fn tenggat_tautan_format_wib() {
+        let t = tenggat_wib(60);
+        let b = t.as_bytes();
+        assert_eq!(t.len(), 16, "panjang salah: {t}");
+        assert_eq!(
+            (b[2], b[5], b[10], b[13]),
+            (b'/', b'/', b' ', b':'),
+            "pemisah salah: {t}"
+        );
+        let digit = |i: usize| b[i].is_ascii_digit();
+        let posisi_digit = [0, 1, 3, 4, 6, 7, 8, 9, 11, 12, 14, 15];
+        assert!(posisi_digit.iter().all(|&i| digit(i)), "bukan digit: {t}");
+    }
 }

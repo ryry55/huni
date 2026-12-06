@@ -74,7 +74,7 @@ const SEJAK = new Date()
 function sql(perintah) {
   return execFileSync(
     'docker',
-    ['compose', 'exec', '-T', 'db', 'psql', '-U', 'kos', '-d', 'kos', '-tAc', perintah],
+    ['exec', 'huni-test-db', 'psql', '-U', 'huni', '-d', 'huni_test', '-tAc', perintah],
     { encoding: 'utf8' },
   ).trim()
 }
