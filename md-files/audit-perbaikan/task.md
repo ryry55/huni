@@ -741,3 +741,34 @@ web, perilaku runtime Vercel. Rate limiter lintas-instance tetap
   keempat di branch terpisah; rate limiter lintas-instance; verifikasi
   runtime Vercel setelah merge/deploy. E2E yang memerlukan `docker compose`
   perlu harness/recipe lokal yang sesuai stack Rust ini.
+
+### Hasil audit keempat — implementasi lokal (`perbaikan/audit-3`, 6 Des 2026)
+
+- `api/src/tarif.rs`: usulan kini memilih pemilik saja; notifikasi in-app dan
+  pembacaan preferensi email dilakukan dalam transaksi yang sama dengan usulan.
+  Email yang diaktifkan dikirim setelah commit, sehingga kegagalan SMTP tidak
+  membatalkan usulan. Preferensi email default `usulan.diajukan` tetap mengikuti
+  paritas Laravel (aktif), dan preferensi tersimpan yang menonaktifkannya menang.
+- `api/src/email.rs`: transport SMTP dipakai ulang untuk pesan domain polos dan
+  tautan akun. URL publik tetap wajib untuk email, dan kegagalan transport
+  ditangkap sebagai hasil `false`.
+- Regresi `api/tests/tarif.rs` memeriksa notifikasi pemilik, judul, dan pesan
+  berdasarkan ringkasan usulan yang tersimpan. SMTP nyata ke Mailpit juga
+  dicoba (`localhost:1025`): email usulan diterima di Mailpit, alamat penerima
+  adalah pemilik, dan email tautan akun tetap bekerja.
+- Audit lanjutan pada `api/src/portal.rs` dan `api/src/kebijakan.rs` serta tes
+  `portal`/`tarif` tidak menemukan temuan baru yang terkonfirmasi.
+- `cargo fmt --all -- --check` dan `cargo clippy --all-targets -- -D warnings`
+  lulus. Tes relevan `tarif`, `notifikasi`, dan `portal` lulus (5/5, 1/1,
+  1/1); dengan SMTP Mailpit terkonfigurasi, `tarif` lulus 5/5.
+- Gate semua tes API hijau setelah DB uji di-reset (`DROP SCHEMA public
+  CASCADE` + `0001_baseline.sql` + `tests-e2e/seed.sql`): `cargo test --tests`
+  EXIT=0, 19 suite / 74 tes lulus tanpa kegagalan. Kegagalan yang sempat
+  terlihat pada `pembayaran::rekap_hunian_menghitung_hari_kamar_unik` dan
+  `kerusakan::penghuni_tanpa_kontrak_ditolak_jelas` adalah polusi data
+  antar-run di DB uji bersama (baris kontrak/laporan sisa run sebelumnya),
+  bukan bug aplikasi — setelah reset bersih keduanya lulus tanpa perubahan
+  tes. Tes selanjutnya perlu reset DB ulang karena tabelnya append-only.
+- Status kerja saat catatan ini dibuat: perubahan audit keempat belum di-commit
+  atau dipush. Jalur S3/MinIO dan E2E browser penuh tetap belum diverifikasi;
+  PR #21 tidak disentuh dan tidak di-merge.
