@@ -218,7 +218,7 @@ async fn putuskan(
         return Err((
             StatusCode::CONFLICT,
             Json(json!({
-                "message": "Usulan ini sudah kedaluwarsa. Minta pengelola mengajukan ulang."
+                "message": "Usulan ini sudah lewat 7 hari sejak diajukan, jadi ditutup otomatis. Minta pengelola mengajukan ulang bila perubahannya masih diperlukan."
             })),
         ));
     }

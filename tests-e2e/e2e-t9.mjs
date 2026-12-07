@@ -298,10 +298,16 @@ jalankan(async () => {
     isiAudit.adaAksi.some((a) => teksMemuat(a || '', 'Tagihan diterbitkan')),
     isiAudit.adaAksi.join(', '),
   )
+  // Log audit append-only lintas run, jadi barisnya bisa memuat aktor run lain
+  // (mis. pengelola T26). Yang diuji: baris penerbitan tagihan menyebut
+  // pelakunya - bukan semua baris kebetulan milik pemilik.
+  const barisTerbit = isiAudit.adaAksi
+    .map((a, i) => ({ a: a || '', aktor: isiAudit.aktor[i] }))
+    .filter((b) => teksMemuat(b.a, 'Tagihan diterbitkan'))
   lapor(
     'log menyebut aktor yang melakukannya',
-    Boolean(namaPemilik) && isiAudit.aktor.every((a) => a === namaPemilik),
-    `aktor: ${[...new Set(isiAudit.aktor)].join(', ') || '(kosong)'} | diharapkan ${namaPemilik}`,
+    Boolean(namaPemilik) && barisTerbit.length > 0 && barisTerbit.every((b) => b.aktor === namaPemilik),
+    `aktor terbit: ${[...new Set(barisTerbit.map((b) => b.aktor))].join(', ') || '(kosong)'} | diharapkan ${namaPemilik}`,
   )
   lapor(
     'tidak ada tombol untuk mengubah atau menghapus log',

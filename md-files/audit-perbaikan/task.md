@@ -821,3 +821,31 @@ web, perilaku runtime Vercel. Rate limiter lintas-instance tetap
   user `kos`) di `e2e-t26.mjs`/`e2e-t27.mjs` diganti `docker exec huni-test-db
   psql -U huni -d huni_test` — skrip keluar dengan kode benar setelah semua
   asersi lulus.
+
+### Rerun final E2E dan merge PR #23 (7 Des 2026)
+
+- **T27: 28/28 lulus.** Kegagalan `tunggu` sebelumnya adalah jeda tetap:
+  langkah membaca halaman sebelum render selesai. Diganti `tungguSampai`
+  (polling kondisi), tanpa mengubah asersi.
+- **T26: 39/39 lulus** setelah sisa data `uji-t26%` dibersihkan. Kegagalan 422
+  email duplikat sebelumnya adalah sisa rerun: cleanup tes hanya mencabut peran
+  pengelola, baris `users` tetap ada. Kedua implementasi (Rust `pengelola.rs`,
+  Laravel `PengelolaController::destroy`) paritas — tidak ada perubahan kode.
+- **T9: 26/26 lulus.** Dua kegagalan ditriase:
+  - `/api/tagihan` 403 untuk penghuni — bug aplikasi, sudah diperbaiki (lihat
+    keputusan paritas T9 di atas).
+  - "log menyebut aktor" — asersi tes keliru: `isiAudit.aktor.every(a => a ===
+    namaPemilik)` mengklaim semua baris log milik pemilik, padahal `log_audit`
+    append-only lintas run memuat aktor sah lain (pengelola T26 `Uji T26`).
+    Paritas Laravel identik dan hanya lolos karena DB disemai ulang per run.
+    Asersi diperketat, bukan dilonggarkan: baris "Tagihan diterbitkan" kini
+    dipasangkan dengan aktornya (`barisTerbit.length > 0` dan semua aktornya
+    nama pemilik).
+- **Paritas 409 usulan kedaluwarsa** (`api/src/usulan.rs`): pesan disamakan
+  dengan `UsulanTidakDiputuskan` di Laravel.
+- Catatan harness: setup T9 tidak idempoten (tanpa cleanup), sehingga setiap
+  rerun perlu membersihkan data `T9-%`/`t9-%@kos.test` lebih dulu (aplikasi
+  benar menolak "Nomor kamar sudah dipakai"); `log_audit` sengaja tidak
+  dibersihkan karena jejak append-only.
+- Status Vercel Git integration (check merah pada PR) dan blokir image MinIO
+  belum berubah — keduanya ditangani setelah merge.
