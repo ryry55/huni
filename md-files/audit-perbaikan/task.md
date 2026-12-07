@@ -843,6 +843,10 @@ web, perilaku runtime Vercel. Rate limiter lintas-instance tetap
     nama pemilik).
 - **Paritas 409 usulan kedaluwarsa** (`api/src/usulan.rs`): pesan disamakan
   dengan `UsulanTidakDiputuskan` di Laravel.
+- Regresi `usulan_kedaluwarsa_ditolak_saat_diputuskan` (tarif.rs) asersinya
+  diperbariki ke `contains("ditutup otomatis")` — tes lama mengharapkan kata
+  "kedaluwarsa" yang memang tidak ada di pesan Laravel. Dijalankan dengan env
+  `DATABASE_URL` (bukan skip) dan lulus.
 - Catatan harness: setup T9 tidak idempoten (tanpa cleanup), sehingga setiap
   rerun perlu membersihkan data `T9-%`/`t9-%@kos.test` lebih dulu (aplikasi
   benar menolak "Nomor kamar sudah dipakai"); `log_audit` sengaja tidak
