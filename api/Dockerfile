@@ -1,9 +1,12 @@
 FROM rust:1.100-bookworm AS build
 WORKDIR /app
+# Manifest butuh target agar cargo fetch bisa parsing: dummy file + override.
 COPY Cargo.toml Cargo.lock ./
-RUN cargo fetch
+RUN mkdir -p src && echo 'fn main() {}' > src/main.rs \
+    && cargo fetch \
+    && rm -rf src
 COPY src ./src
-RUN cargo build --release
+RUN touch src/main.rs && cargo build --release
 
 FROM debian:bookworm-slim
 RUN apt-get update \

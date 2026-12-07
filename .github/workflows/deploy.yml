@@ -34,9 +34,13 @@ jobs:
             echo "$pesan" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          npx vercel pull --yes --environment production --token "$VERCEL_TOKEN"
-          npx vercel build --prod --token "$VERCEL_TOKEN" --yes
-          npx vercel deploy --prebuilt --prod --token "$VERCEL_TOKEN" --yes
+          # Container (Dockerfile) hanya bisa dibangun Vercel di cloud build;
+          # jalur prebuilt memakai Build Output API dan tidak mendukung image.
+          # --skip-domain menahan domain produksi sampai smoke test lulus,
+          # lalu promote di bawah.
+          npx vercel deploy --prod --token "$VERCEL_TOKEN" --yes --skip-domain
+          URL_BARU=$(npx vercel ls --token "$VERCEL_TOKEN" | grep -E 'https://.*\.vercel\.app' | head -1)
+          echo "Deployment baru: $URL_BARU"
         working-directory: api
 
   web:
