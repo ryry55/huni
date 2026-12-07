@@ -108,13 +108,18 @@ pub(crate) async fn kirim_tautan(email: &str, nama: &str, jenis: &str, token: &s
     } else {
         "Atur ulang sandi Huni"
     };
+    // Paritas blade tautan-akun baris 1: sapaan aksi memakai frasa "kata sandi".
+    let aksi = if jenis == "aktivasi" {
+        "aktifkan akun Huni Anda"
+    } else {
+        "atur ulang kata sandi Huni Anda"
+    };
     // Paritas blade tautan-akun: tenggat eksplisit, bukan durasi. Menit sama
     // dengan yang dipakai pemanggil saat menulis token (7 hari / 60 menit).
     let menit = if jenis == "aktivasi" { 60 * 24 * 7 } else { 60 };
     let tenggat = tenggat_wib(menit);
     let isi = format!(
-        "Halo {nama},\n\nBuka tautan berikut untuk {judul_text}:\n{tautan}\n\nTautan ini berlaku sampai {tenggat} WIB dan hanya bisa dipakai satu kali.\n\nJika Anda tidak meminta email ini, abaikan pesan ini.",
-        judul_text = judul.to_lowercase(),
+        "Halo {nama},\n\nBuka tautan berikut untuk {aksi}:\n{tautan}\n\nTautan ini berlaku sampai {tenggat} WIB dan hanya bisa dipakai satu kali.\n\nJika Anda tidak meminta email ini, abaikan pesan ini.",
     );
     kirim_pesan(email, judul, &isi, &format!("jenis={jenis}")).await
 }
