@@ -890,3 +890,24 @@ web, perilaku runtime Vercel. Rate limiter lintas-instance tetap
   suite integrasi, DB di-reset baseline+seed).
 - shortcut: fixed-window sejak hit pertama (padanan RateLimiter Laravel),
   bukan sliding-window in-process yang lama.
+
+### Verifikasi jalur S3 backup dengan MinIO (8 Des 2026)
+
+- Blokir image teratasi: Docker Hub bisa dipull (`alpine` OK) — yang denied
+  spesifik image `minio/minio` (Docker Hub, ECR Public, GHCR, tag eksplisit
+  semuanya). Pemecah: image `bitnamilegacy/minio` di Docker Hub berhasil.
+- Stack uji: `bitnamilegacy/minio server /bitnami/minio/data` (volume
+  bernamed, port host 19000), bucket `uji` dibuat lewat `mc` di dalam
+  container itu (entrypoint image `bitnamilegacy/minio-client` rusak —
+  argumen pertama bukan subcommand `mc`).
+- API sungguhan dijalankan (PORT=18080) dengan
+  `BACKUP_ENDPOINT=http://localhost:19000` + kredensial MinIO; helper
+  `pg_dump` palsu (`PG_DUMP_BIN`) menulis dump 39 byte.
+- Hasil: `GET /api/cron/backup` → 200, objek `kos-20261208T020118.sql`
+  terkonfirmasi di bucket via `mc ls`/`mc stat` (39B, ETag benar).
+  Regresi kedua: objek berumur 20 hari (dibuat manual) dihapus oleh
+  retensi; objek muda dipertahankan. Unggah + retensi jalur
+  S3-sungguhan (`AmazonS3Builder` object_store) bekerja, bukan hanya
+  `file://`.
+- shortcut: verifikasi memakai helper pg_dump palsu, bukan `pg_dump`
+  asli + DB produksi; upgrade bila menguji end-to-end penuh.
