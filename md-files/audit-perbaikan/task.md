@@ -911,3 +911,33 @@ web, perilaku runtime Vercel. Rate limiter lintas-instance tetap
   `file://`.
 - shortcut: verifikasi memakai helper pg_dump palsu, bukan `pg_dump`
   asli + DB produksi; upgrade bila menguji end-to-end penuh.
+
+### Setup env produksi Vercel project `huni` (8 Des 2026)
+
+- Project Vercel `huni` diverifikasi via CLI: Framework Preset
+  **Container**, Root `.`, Git **Not connected** — deploy tetap hanya
+  lewat CI (`deploy.yml`), sesuai keputusan awal. Link lokal `api/.vercel`
+  diarahkan ke project `huni` (bukan `api` yang sempat salah terbuat);
+  `api/.gitignore` menutup `.vercel` dan `.env*` agar tidak tercommit.
+- Env Production diisi/diselaraskan dengan nama yang dibaca API Rust:
+  `DATABASE_URL` (salinan `DB_URL` lama — hash identik), `DEMO_MODE=0`
+  (bukan menyalin `APP_DEMO_MODE`; demo dimatikan sesuai keputusan pemilik),
+  `PORT=8080` (nilai lama ter-sensor, dipaksa sesuai Dockerfile),
+  `MIDTRANS_SERVER_KEY` + `MIDTRANS_IS_PRODUCTION=true` (keputusan
+  pemilik: pakai produksi), `HUNI_LAMPIRAN_KUNCI` (32-byte acak baru),
+  `HUNI_PUBLIC_URL=https://huni-gibran11.vercel.app`.
+- Nilai `HUNI_PUBLIC_URL` sempat salah terisi `[SENSITIVE]` karena
+  `env pull` menyensor `APP_URL` lama — diperbaiki ke URL aktual.
+- SMTP Brevo dipasang setelah dua galat berurutan teratasi: kunci pertama
+  yang dikirim bertipe API key (`xkeysib-`, 401/535), lalu kunci SMTP yang
+  benar (`xsmtpsib-`) ditolak `525 Unauthorized IP` — IP blocking Brevo
+  dimatikan oleh pemilik setelah didiagnosis. `AUTH LOGIN` ke
+  `smtp-relay.brevo.com:587` membalas **235 Authentication succeeded**;
+  enam env (`SMTP_HOST/PORT/TLS/USERNAME/PASSWORD`, `MAIL_FROM`) dipasang.
+- Webhook Midtrans diisi pemilik di dashboard (Production):
+  `https://huni-gibran11.vercel.app/api/webhook/midtrans`.
+- Backup S3 **sengaja dilewati** (keputusan pemilik, layanan berbayar):
+  cron `/api/cron/backup` akan membalas 503 "Backup belum dikonfigurasi"
+  tiap malam tanpa efek lain. `CRON_SECRET` lama tetap terpasang.
+- shortcut: nilai rahasia pernah melewati chat; rotasi SMTP key Brevo dan
+  server key Midtrans dianjurkan setelah produksi stabil.
