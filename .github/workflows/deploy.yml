@@ -26,6 +26,11 @@ jobs:
       - name: Deploy API container to Vercel
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          # Tanpa link tersimpan, CLI membuat project baru; kunci deploy ke
+          # project huni via env resmi Vercel (org/project id, bukan rahasia).
+          VERCEL_ORG_ID: team_cwfT9uKIONMYa2Ph6DIjSS1b
+          VERCEL_PROJECT_ID: prj_hbJflG7xSlVFi3xeG9kLpkHrVrdZ
+          VERCEL_PROJECT: huni
         run: |
           if [ -z "$VERCEL_TOKEN" ]; then
             pesan="VERCEL_TOKEN belum diatur - deploy dilewati. Tambahkan secret VERCEL_TOKEN untuk mengaktifkan."
