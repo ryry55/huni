@@ -574,11 +574,12 @@ async fn usulan_kedaluwarsa_ditolak_saat_diputuskan() {
     )
     .await;
     assert_eq!(status, StatusCode::CONFLICT, "{json}");
+    // Pesan paritas Laravel: "ditutup otomatis", bukan kata "kedaluwarsa".
     assert!(
         json["message"]
             .as_str()
             .unwrap_or_default()
-            .contains("kedaluwarsa"),
+            .contains("ditutup otomatis"),
         "{json}"
     );
     let status_db: String = sqlx::query_scalar("SELECT status FROM usulan_perubahan WHERE id = $1")

@@ -108,10 +108,10 @@ jalankan(async () => {
       `kolom: ${(bentukForm?.kolom || []).join(', ')}`,
     )
 
-    const dibuat = await evaluasi(
+    await evaluasi(
       ws,
       `
-      (async () => {
+      (() => {
         const set = (sel, v) => {
           const el = document.querySelector(sel)
           if (!el) return false
@@ -124,20 +124,33 @@ jalankan(async () => {
 
         document.querySelector('form').dispatchEvent(
           new Event('submit', { bubbles: true, cancelable: true }))
-        await new Promise(r => setTimeout(r, 1200))
-
-        // Pesan "tautan terkirim" harus muncul: pemilik perlu tahu apakah
-        // emailnya benar-benar keluar, karena ia tidak punya cara lain
-        // mengetahui sandi penghuni.
-        return document.body.textContent.includes('Tautan aktivasi sudah dikirim')
-          ? 'ok'
-          : 'pesan tautan tidak muncul'
+        return true
       })()
     `,
     )
-    lapor('penghuni dibuat lewat layar dan tautan aktivasi terkirim', dibuat === 'ok', String(dibuat))
+
+    // Pesan "tautan terkirim" harus muncul: pemilik perlu tahu apakah
+    // emailnya benar-benar keluar, karena ia tidak punya cara lain
+    // mengetahui sandi penghuni. POST /penghuni baru menjawab SETELAH
+    // email terkirim, jadi jeda tetap kalah balapan dengan latensi SMTP —
+    // tunggu bentuknya muncul, bukan tebak durasinya.
+    const bannerMuncul = await tungguSampai(
+      ws,
+      `document.body.textContent.includes('Tautan aktivasi sudah dikirim')`,
+      15000,
+    )
+    lapor(
+      'penghuni dibuat lewat layar dan tautan aktivasi terkirim',
+      bannerMuncul,
+      bannerMuncul ? 'ok' : 'pesan tautan tidak muncul',
+    )
 
     // Baris barunya harus berlabel "belum aktif" dan menawarkan kirim ulang.
+    // Daftar dimuat ulang setelah banner, tunggu barisnya hadir.
+    await tungguSampai(
+      ws,
+      `[...document.querySelectorAll('tbody tr')].some(tr => tr.textContent.includes(${JSON.stringify(EMAIL_BARU)}))`,
+    )
     const barisBaru = await evaluasi(
       ws,
       `
@@ -365,7 +378,7 @@ jalankan(async () => {
     const sql = (perintah) =>
       execFileSync(
         'docker',
-        ['compose', 'exec', '-T', 'db', 'psql', '-U', 'kos', '-d', 'kos', '-tAc', perintah],
+        ['exec', 'huni-test-db', 'psql', '-U', 'huni', '-d', 'huni_test', '-tAc', perintah],
         { encoding: 'utf8' },
       ).trim()
 

@@ -32,6 +32,23 @@ async fn kirim(app: &mut axum::Router, req: Request<Body>) -> (StatusCode, Value
     (status, json)
 }
 
+async fn token(email: &str) -> Option<String> {
+    let url = std::env::var("DATABASE_URL").ok()?;
+    let pool = huni_api::buat_pool(&url).await;
+    let mut app = router(AppState { db: pool });
+    let (status, json) = kirim(
+        &mut app,
+        Request::post("/api/login")
+            .header("content-type", "application/json")
+            .body(Body::from(format!(
+                r#"{{ "email": "{email}", "password": "password" }}"#
+            )))
+            .unwrap(),
+    )
+    .await;
+    (status == 200).then(|| json["data"]["token"].as_str().unwrap().to_string())
+}
+
 #[tokio::test]
 async fn health_melaporkan_db_tak_terjangkau() {
     let state = app_tanpa_db().await;
@@ -197,5 +214,33 @@ async fn per_page_bukan_angka_ditolak() {
     assert_eq!(
         json["errors"]["per_page"][0],
         "per_page harus berupa bilangan bulat."
+    );
+}
+
+/// Regresi T9: /api/tagihan adalah ruang kerja pemilik/pengelola (paritas
+/// routes/api.php). Daftar milik penghuni hanya lewat /api/penghuni/tagihan.
+#[tokio::test]
+async fn tagihan_index_menolak_penghuni() {
+    let Some(state) = app_dengan_db().await else {
+        eprintln!("DATABASE_URL tidak ada — lewati");
+        return;
+    };
+    let mut app = router(state);
+    let Some(t_penghuni) = token("penghuni@kos.test").await else {
+        eprintln!("skip");
+        return;
+    };
+    let (status, json) = kirim(
+        &mut app,
+        Request::get("/api/tagihan")
+            .header("authorization", format!("Bearer {t_penghuni}"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{json}");
+    assert_eq!(
+        json["message"],
+        "Peran Anda tidak berhak mengakses sumber daya ini."
     );
 }

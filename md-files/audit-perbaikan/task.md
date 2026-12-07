@@ -798,3 +798,58 @@ web, perilaku runtime Vercel. Rate limiter lintas-instance tetap
   perubahan baru perlu dipush agar CI memvalidasi head terbaru.
 - Jalur S3/MinIO tetap terblokir image pull; verifikasi produksi Vercel menunggu
   merge/deploy. Rate limiter lintas-instance belum dimulai.
+- **Merge**: PR #21 (`perbaikan/audit-2`) lalu PR #22 (`perbaikan/audit-3`,
+  setelah rebase ke main) keduanya di-merge ke `main` dengan CI GitHub hijau
+  pada head `6d1a017` (API, Web, Semgrep, API smoke). Check "Vercel" merah pada
+  PR berasal dari Git integration Vercel yang diaktifkan manual — repo
+  menetapkan deploy hanya lewat CI (`deploy.yml` + `VERCEL_TOKEN`), dan
+  `VERCEL_TOKEN` belum diatur GitHub sehingga deploy CI sengaja dilewati
+  (lihat langkah Vercel di bawah).
+- **Keputusan paritas T27** (riset `project_rpl`): blade Laravel
+  `email/tautan-akun.blade.php` menyebut tenggat eksplisit
+  `{{ berlakuSampai->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB`,
+  bukan durasi. E2E benar, template Rust salah — `email.rs` diubah memakai
+  helper `tenggat_wib()` + unit tes format. Menit mengikuti penulis token
+  (aktivasi 7 hari, reset 60 menit).
+- **Keputusan paritas T9** (riset `project_rpl`): `routes/api.php` menggembok
+  `/tagihan` ke `pemilik,pengelola` via `PastikanPeran` (403 sengaja);
+  daftar milik penghuni ada di endpoint terpisah `/penghuni/tagihan`. E2E
+  benar, API Rust salah — `tagihan::index` kini memanggil `peran(&["pemilik",
+  "pengelola"])?` + regresi `tagihan_index_menolak_penghuni` di
+  `api/tests/skeleton.rs`.
+- **Cleanup E2E**: recipe `sql()` `docker compose exec db` (Laravel lama,
+  user `kos`) di `e2e-t26.mjs`/`e2e-t27.mjs` diganti `docker exec huni-test-db
+  psql -U huni -d huni_test` — skrip keluar dengan kode benar setelah semua
+  asersi lulus.
+
+### Rerun final E2E dan merge PR #23 (7 Des 2026)
+
+- **T27: 28/28 lulus.** Kegagalan `tunggu` sebelumnya adalah jeda tetap:
+  langkah membaca halaman sebelum render selesai. Diganti `tungguSampai`
+  (polling kondisi), tanpa mengubah asersi.
+- **T26: 39/39 lulus** setelah sisa data `uji-t26%` dibersihkan. Kegagalan 422
+  email duplikat sebelumnya adalah sisa rerun: cleanup tes hanya mencabut peran
+  pengelola, baris `users` tetap ada. Kedua implementasi (Rust `pengelola.rs`,
+  Laravel `PengelolaController::destroy`) paritas — tidak ada perubahan kode.
+- **T9: 26/26 lulus.** Dua kegagalan ditriase:
+  - `/api/tagihan` 403 untuk penghuni — bug aplikasi, sudah diperbaiki (lihat
+    keputusan paritas T9 di atas).
+  - "log menyebut aktor" — asersi tes keliru: `isiAudit.aktor.every(a => a ===
+    namaPemilik)` mengklaim semua baris log milik pemilik, padahal `log_audit`
+    append-only lintas run memuat aktor sah lain (pengelola T26 `Uji T26`).
+    Paritas Laravel identik dan hanya lolos karena DB disemai ulang per run.
+    Asersi diperketat, bukan dilonggarkan: baris "Tagihan diterbitkan" kini
+    dipasangkan dengan aktornya (`barisTerbit.length > 0` dan semua aktornya
+    nama pemilik).
+- **Paritas 409 usulan kedaluwarsa** (`api/src/usulan.rs`): pesan disamakan
+  dengan `UsulanTidakDiputuskan` di Laravel.
+- Regresi `usulan_kedaluwarsa_ditolak_saat_diputuskan` (tarif.rs) asersinya
+  diperbariki ke `contains("ditutup otomatis")` — tes lama mengharapkan kata
+  "kedaluwarsa" yang memang tidak ada di pesan Laravel. Dijalankan dengan env
+  `DATABASE_URL` (bukan skip) dan lulus.
+- Catatan harness: setup T9 tidak idempoten (tanpa cleanup), sehingga setiap
+  rerun perlu membersihkan data `T9-%`/`t9-%@kos.test` lebih dulu (aplikasi
+  benar menolak "Nomor kamar sudah dipakai"); `log_audit` sengaja tidak
+  dibersihkan karena jejak append-only.
+- Status Vercel Git integration (check merah pada PR) dan blokir image MinIO
+  belum berubah — keduanya ditangani setelah merge.
