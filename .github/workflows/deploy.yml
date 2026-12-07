@@ -34,7 +34,8 @@ jobs:
             echo "$pesan" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          npx vercel build --prebuilt --token "$VERCEL_TOKEN" --yes
+          npx vercel pull --yes --environment production --token "$VERCEL_TOKEN"
+          npx vercel build --prod --token "$VERCEL_TOKEN" --yes
           npx vercel deploy --prebuilt --prod --token "$VERCEL_TOKEN" --yes
         working-directory: api
 
