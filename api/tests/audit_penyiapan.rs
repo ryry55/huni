@@ -355,10 +355,16 @@ async fn buat_tagihan(
     kebijakan: Value,
     dimaafkan: i64,
 ) -> i64 {
+    // Hari WIB yang dipakai aplikasi, bukan CURRENT_DATE DB (UTC) —
+    // antara 00:00-07:00 WIB offsetnya bergeser satu.
+    let wib = chrono::Utc::now()
+        .with_timezone(&chrono::FixedOffset::east_opt(7 * 3600).unwrap())
+        .date_naive()
+        .to_string();
     let (id,): (i64,) = sqlx::query_as(
         "INSERT INTO tagihan (kontrak_id, periode, pokok, jatuh_tempo, status, \
                 tarif_terpakai, terbit_pada, created_at, updated_at, kebijakan_terpakai, denda_dimaafkan, alasan_maaf_denda) \
-         VALUES ($1, DATE '2100-01-01' + $2::int, 1500000, CURRENT_DATE - $3::int, 'belum_bayar', \
+         VALUES ($1, DATE '2100-01-01' + $2::int, 1500000, $6::date - $3::int, 'belum_bayar', \
                 '{}'::json, now(), now(), now(), $4::jsonb, $5, CASE WHEN $5 > 0 THEN 'Uji pemaafan' END) \
          RETURNING id",
     )
@@ -367,6 +373,7 @@ async fn buat_tagihan(
     .bind(jatuh_tempo_offset)
     .bind(kebijakan.to_string())
     .bind(dimaafkan)
+    .bind(&wib)
     .fetch_one(db)
     .await
     .unwrap();

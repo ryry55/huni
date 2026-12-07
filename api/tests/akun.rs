@@ -1,5 +1,6 @@
-//! Auth lanjutan + PDP (PR #17). Satu fungsi uji: rate limiter in-process dan
-//! tabel append-only tidak boleh saling mengganggu antar-tes paralel.
+//! Auth lanjutan + PDP (PR #17). Satu fungsi uji: rate limiter (tabel cache,
+//! dibagi lintas instance) dan tabel append-only tidak boleh saling
+//! mengganggu antar-tes paralel.
 
 use axum::body::Body;
 use axum::http::{HeaderMap, Request, StatusCode, header::AUTHORIZATION};
@@ -211,6 +212,15 @@ async fn pemulihan_akun_dan_pdp() {
     };
     let db = pool().await.unwrap();
     let acak = acak();
+
+    // Hitungan pembatas kini persisten di tabel cache. Kunci unik acak
+    // (email/IP per-run) tidak menumpuk; yang menumpuk hanya kunci IP
+    // "lokal" milik pemanggilan tanpa header. Bersihkan itu saja — cache
+    // juga dipakai tes paralel lain, jangan hapus seluruh tabel.
+    sqlx::query("DELETE FROM cache WHERE key = 'periksa-token:lokal'")
+        .execute(&db)
+        .await
+        .unwrap();
 
     // --- lupa-sandi ------------------------------------------------------
     let a = user_baru(&db, "lupa", "penghuni", true, false, None).await;
@@ -1052,4 +1062,73 @@ async fn lupa_sandi_menemukan_email_kapital() {
     .await
     .unwrap();
     assert!(ada, "token reset tidak ditulis untuk email kapital");
+}
+
+/// Regresi lintas-instance: hitungan pembatas disimpan di tabel `cache`
+/// (paritas `CACHE_STORE=database`), bukan memori proses. Dua router atas
+/// DB yang sama adalah dua instance; permintaan ke-4 (batas tautan 3/jam)
+/// dari instance kedua harus tetap ditolak, dan lapis masuk (5 gagal/menit)
+/// juga harus berlaku lintas instance.
+#[tokio::test]
+async fn pembatas_dibagi_lintas_instance() {
+    let url = match std::env::var("DATABASE_URL") {
+        Ok(u) if !u.is_empty() => u,
+        _ => {
+            eprintln!("skip: DATABASE_URL tidak disetel");
+            return;
+        }
+    };
+    let acak = acak();
+    let db_a = huni_api::buat_pool(&url).await;
+    let db_b = huni_api::buat_pool(&url).await;
+    let mut app_a = router(AppState { db: db_a });
+    let mut app_b = router(AppState { db: db_b });
+    let email = format!("lintas{acak}@huni.test");
+
+    // Tiga permintaan lupa-sandi lewat instance A: semuanya 200 (email tak
+    // terdaftar pun dijawab 200 — paritas privasi Laravel).
+    for _ in 0..3 {
+        let (status, json) = json_req(
+            &mut app_a,
+            None,
+            "POST",
+            "/api/lupa-sandi",
+            json!({ "email": &email }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{json}");
+    }
+    // Panggilan ke-4 lewat instance B: 429 — instance kedua melihat
+    // hitungan instance pertama.
+    let (status, json) = json_req(
+        &mut app_b,
+        None,
+        "POST",
+        "/api/lupa-sandi",
+        json!({ "email": &email }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{json}");
+    assert!(
+        json["message"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("Terlalu banyak permintaan tautan")
+    );
+
+    // Lapis masuk: lima gagal lewat instance A, percobaan ke-6 dari
+    // instance B ditolak 429.
+    let login = json!({ "email": &email, "password": "tebakan" });
+    for _ in 0..5 {
+        let (status, _) = json_req(&mut app_a, None, "POST", "/api/login", login.clone()).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+    let (status, json) = json_req(&mut app_b, None, "POST", "/api/login", login).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{json}");
+    assert!(
+        json["message"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("Terlalu banyak percobaan masuk")
+    );
 }

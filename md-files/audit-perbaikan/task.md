@@ -853,3 +853,40 @@ web, perilaku runtime Vercel. Rate limiter lintas-instance tetap
   dibersihkan karena jejak append-only.
 - Status Vercel Git integration (check merah pada PR) dan blokir image MinIO
   belum berubah — keduanya ditangani setelah merge.
+
+### Rate limiter lintas-instance + PR #23 merge (7–8 Des 2026)
+
+- **CI PR #23 merah di `tarif.rs:577`**: pesan 409 kedaluwarsa paritas
+  Laravel memang tidak memuat kata "kedaluwarsa" (tes salah, bukan kode).
+  Asersi diganti `contains("ditutup otomatis")`; dijalankan dengan env
+  `DATABASE_URL` (bukan skip) dan lulus. Tes lokal sebelumnya "lulus" hanya
+  karena `app()` mengembalikan None tanpa env — reproduksi CI wajib env.
+- Commit `21e7b1a` dipush; CI run `47865136457` **hijau penuh** (API, Web,
+  Semgrep, API smoke). **PR #23 di-merge** (`781f87f`).
+- **Rate limiter lintas-instance** (`perbaikan/rate-limiter-db`, paritas
+  Laravel `CACHE_STORE=database`): dua limiter in-process (`akun.rs`
+  PembatasAkun, `auth.rs` PembatasMasuk) dipindah ke modul `pembatas.rs`
+  dengan hitungan di tabel `cache` Postgres (sudah ada di baseline, PK
+  `key`, belum pernah dipakai). Semua instance API berbagi jatah: tautan
+  3/jam per email, periksa-token 20/menit per IP, masuk 5/menit
+  email+IP dan 20/jam per email. Login berhasil tetap hanya membersihkan
+  lapis pasangan (paritas komentar Laravel). Kegagalan membersihkan tidak
+  menggagalkan login.
+- Regresi `pembatas_dibagi_lintas_instance`: dua router atas DB sama
+  (dua instance) — panggilan ke-4 tautan dari instance B tetap 429, dan
+  percobaan login ke-6 lintas instance juga 429.
+- **Bug tanggal WIB ditemukan dan diperbaiki di 2 helper tes**
+  (`tunggakan_ekspor.rs`, `audit_penyiapan.rs`): jatuh tempo dibuat dengan
+  `CURRENT_DATE` DB yang berzona UTC, sedangkan aplikasi memakai hari WIB —
+  antara 00:00–07:00 WIB offset bergeser satu hari dan tagihan pindah
+  kelompok/denda meleset. Ini bug `main` murni (terbukti via stash: gagal
+  tanpa perubahan apa pun), makin dipicu run larut malam. Helper kini
+  mengikat tanggal ke hari WIB yang sama dengan aplikasi.
+- Cleanup tes disempurnakan: `pemulihan_akun_dan_pdp` tidak lagi
+  `DELETE FROM cache` (menghapus hitungan tes paralel) — hanya kunci
+  `periksa-token:lokal` yang memang menumpuk antar-rerun lokal.
+  `sandi_salah_dan_akun_lain` membersihkan kunci login pemilik seed.
+- Gate lokal: fmt 0, clippy 0, `cargo test` penuh lulus (24 unit + semua
+  suite integrasi, DB di-reset baseline+seed).
+- shortcut: fixed-window sejak hit pertama (padanan RateLimiter Laravel),
+  bukan sliding-window in-process yang lama.
