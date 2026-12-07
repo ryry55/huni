@@ -129,7 +129,14 @@ async fn sandi_salah_dan_akun_lain() {
         eprintln!("DATABASE_URL tidak ada — lewati");
         return;
     };
-    let mut app = router(state);
+    let mut app = router(state.clone());
+
+    // Hitungan pembatas persisten di tabel cache; bersihkan kunci yang akan
+    // diuji supaya rerun lokal dalam satu jam tidak menemukan jendela penuh.
+    sqlx::query("DELETE FROM cache WHERE key IN ('masuk:pemilik@kos.test|lokal', 'masuk-email:pemilik@kos.test')")
+        .execute(&state.db)
+        .await
+        .unwrap();
 
     let (status, json) = kirim(
         &mut app,

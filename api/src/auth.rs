@@ -1,5 +1,4 @@
-use std::collections::{HashMap, VecDeque};
-use std::sync::{LazyLock, Mutex};
+use std::sync::LazyLock;
 
 use axum::Json;
 use axum::extract::State;
@@ -11,88 +10,9 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use crate::error::ApiError;
+use crate::pembatas;
 use crate::pengguna::PenggunaAuth;
 use crate::{AppState, BarisUser, WEWENANG_SEMUA, json_user};
-
-/// Login failure limiter (Laravel PembatasMasuk parity): failures only,
-/// two layers — email+IP 5/min and per-email 20/h; success clears only the
-/// pair layer. shortcut: in-process store, single instance only.
-struct PembatasMasuk {
-    gagal: Mutex<HashMap<String, VecDeque<i64>>>,
-}
-
-/// Buang antrean yang seluruh kegagalannya sudah lewat jendela satu jam
-/// (temuan audit #4: email acak tidak boleh menumbuhkan peta selamanya).
-fn sapu_basi(peta: &mut HashMap<String, VecDeque<i64>>, now: i64) {
-    peta.retain(|_, antre| {
-        while let Some(&t) = antre.front() {
-            if now.saturating_sub(t) >= 3600 {
-                antre.pop_front();
-            } else {
-                break;
-            }
-        }
-        !antre.is_empty()
-    });
-}
-
-impl PembatasMasuk {
-    fn tunggu_sebelum(&self, email: &str, ip: &str) -> i64 {
-        let now = chrono::Utc::now().timestamp();
-        let mut peta = self.gagal.lock().unwrap();
-        for (kunci, batas, umur) in [
-            (format!("masuk:{email}|{ip}"), 5, 60),
-            (format!("masuk-email:{email}"), 20, 3600),
-        ] {
-            let kosong = {
-                let antre = peta.entry(kunci.clone()).or_default();
-                while let Some(&t) = antre.front() {
-                    if now.saturating_sub(t) >= umur {
-                        antre.pop_front();
-                    } else {
-                        break;
-                    }
-                }
-                if antre.len() >= batas {
-                    let tunggu = umur - now.saturating_sub(antre[0]);
-                    if tunggu > 0 {
-                        return tunggu;
-                    }
-                }
-                antre.is_empty()
-            };
-            if kosong {
-                peta.remove(&kunci);
-            }
-        }
-        if peta.len() > 4096 {
-            sapu_basi(&mut peta, now);
-        }
-        0
-    }
-
-    fn catat_gagal(&self, email: &str, ip: &str) {
-        let now = chrono::Utc::now().timestamp();
-        let mut peta = self.gagal.lock().unwrap();
-        peta.entry(format!("masuk:{email}|{ip}"))
-            .or_default()
-            .push_back(now);
-        peta.entry(format!("masuk-email:{email}"))
-            .or_default()
-            .push_back(now);
-    }
-
-    fn bersihkan_pasangan(&self, email: &str, ip: &str) {
-        self.gagal
-            .lock()
-            .unwrap()
-            .remove(&format!("masuk:{email}|{ip}"));
-    }
-}
-
-static PEMBATAS: LazyLock<PembatasMasuk> = LazyLock::new(|| PembatasMasuk {
-    gagal: Mutex::new(HashMap::new()),
-});
 
 /// Burns the same bcrypt time when the email is unknown, so response latency
 /// does not reveal which emails are registered.
@@ -135,9 +55,18 @@ pub async fn masuk(
     let email = body.email.to_lowercase();
     let ip = ip_pemanggil(&headers);
 
-    let tunggu = PEMBATAS.tunggu_sebelum(&email, &ip);
-    if tunggu > 0 {
-        return Err(ApiError::TooManyAttempts(tunggu));
+    // Login failure limiter (Laravel PembatasMasuk parity): failures only,
+    // two layers — email+IP 5/min and per-email 20/h; success clears only the
+    // pair layer. Hitungan di tabel cache (lihat modul pembatas) sehingga
+    // semua instance berbagi jatah.
+    for (kunci, batas) in [
+        (format!("masuk:{email}|{ip}"), 5),
+        (format!("masuk-email:{email}"), 20),
+    ] {
+        if pembatas::terlalu_banyak(&state.db, &kunci, batas).await? {
+            let tunggu = pembatas::tunggu(&state.db, &kunci).await?;
+            return Err(ApiError::TooManyAttempts(tunggu));
+        }
     }
 
     let user: Option<BarisUser> = sqlx::query_as(
@@ -152,13 +81,15 @@ pub async fn masuk(
         Some(u) => u,
         None => {
             let _ = verify(&body.password, &SANDI_TIRUAN);
-            PEMBATAS.catat_gagal(&email, &ip);
+            pembatas::hit(&state.db, &format!("masuk:{email}|{ip}"), 60).await?;
+            pembatas::hit(&state.db, &format!("masuk-email:{email}"), 3600).await?;
             return Err(ApiError::KredensialSalah);
         }
     };
 
     if !verify(&body.password, &user.password).unwrap_or(false) {
-        PEMBATAS.catat_gagal(&email, &ip);
+        pembatas::hit(&state.db, &format!("masuk:{email}|{ip}"), 60).await?;
+        pembatas::hit(&state.db, &format!("masuk-email:{email}"), 3600).await?;
         return Err(ApiError::KredensialSalah);
     }
 
@@ -167,7 +98,11 @@ pub async fn masuk(
         return Err(ApiError::BelumAktif);
     }
 
-    PEMBATAS.bersihkan_pasangan(&email, &ip);
+    // Login berhasil: bersihkan hanya lapis pasangan; lapis per-email
+    // sengaja dibiarkan (paritas Laravel - keberhasilan dari satu IP tidak
+    // membuktikan IP lain yang sedang menebak). Kegagalan membersihkan
+    // tidak boleh menggagalkan login.
+    let _ = pembatas::bersihkan(&state.db, &format!("masuk:{email}|{ip}")).await;
 
     let acak = uuid::Uuid::new_v4().simple().to_string();
     let (baris_id,): (i64,) = sqlx::query_as(

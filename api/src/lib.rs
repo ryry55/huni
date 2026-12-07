@@ -22,6 +22,7 @@ pub mod kerusakan;
 pub mod kontrak;
 pub mod kripto;
 pub mod notifikasi;
+pub mod pembatas;
 pub mod pembayaran;
 pub mod pengelola;
 pub mod pengguna;

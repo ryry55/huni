@@ -101,18 +101,29 @@ async fn kontrak(db: &PgPool) -> i64 {
     id
 }
 
+/// Jatuh tempo dihitung dari hari WIB yang sama dengan yang dipakai
+/// aplikasi, bukan `CURRENT_DATE` DB (UTC): antara 00:00-07:00 WIB keduanya
+/// berbeda, offset hari tergeser satu, dan tagihan pindah kelompok.
 async fn buat_tagihan(db: &PgPool, kontrak: i64, offset_hari: i32, status: &str) -> i64 {
+    // Hari WIB yang sama dengan yang dipakai aplikasi, bukan CURRENT_DATE
+    // DB (UTC): antara 00:00-07:00 WIB keduanya berbeda dan offset hari
+    // tergeser satu, memindahkan tagihan ke kelompok sebelah.
+    let wib = chrono::Utc::now()
+        .with_timezone(&chrono::FixedOffset::east_opt(7 * 3600).unwrap())
+        .date_naive()
+        .to_string();
     let (id,): (i64,) = sqlx::query_as(
         "INSERT INTO tagihan (kontrak_id, periode, pokok, jatuh_tempo, status, tarif_terpakai, \
                 terbit_pada, created_at, updated_at, kebijakan_terpakai) \
          VALUES ($1, DATE '2100-01-01' + (nextval('tagihan_id_seq') % 100000)::int, \
-                1500000, CURRENT_DATE - $2::int, $3, '{}'::json, now(), now(), now(), \
+                1500000, $4::date - $2::int, $3, '{}'::json, now(), now(), now(), \
                 '{\"denda\":{\"tipe\":\"persen_harian\",\"persen\":\"1.00\",\"plafon_persen\":\"30.00\",\"masa_tenggang\":7}}'::jsonb) \
          RETURNING id",
     )
     .bind(kontrak)
     .bind(offset_hari)
     .bind(status)
+    .bind(&wib)
     .fetch_one(db)
     .await
     .unwrap();

@@ -3,9 +3,6 @@
 //! Semua endpoint di sini bekerja pada akun pemanggil sendiri. Penghapusan
 //! berarti anonimisasi, bukan DELETE: catatan keuangan dan audit tetap utuh.
 
-use std::collections::{HashMap, VecDeque};
-use std::sync::{LazyLock, Mutex};
-
 use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
@@ -17,6 +14,7 @@ use crate::AppState;
 use crate::auth::{bakar_waktu_sandi, ip_pemanggil};
 use crate::email;
 use crate::fasilitas::{galat_bidang, galat_server};
+use crate::pembatas;
 use crate::pengguna::PenggunaAuth;
 use crate::penghuni::{email_sah, hash_sha256, sandi_acak, token_acak};
 
@@ -32,54 +30,6 @@ type BarisKontrak = (
     String,
     i64,
 );
-
-/// Rate limiter in-process — padanan RateLimiter cache Laravel.
-/// shortcut: satu proses saja; multi-instance butuh Redis/tabel cache.
-struct PembatasAkun {
-    kejadian: Mutex<HashMap<String, VecDeque<i64>>>,
-}
-
-impl PembatasAkun {
-    fn boleh(&self, kunci: &str, batas: usize, umur: i64) -> bool {
-        let now = chrono::Utc::now().timestamp();
-        let mut peta = self.kejadian.lock().unwrap();
-        let antre = peta.entry(kunci.to_string()).or_default();
-        while let Some(&t) = antre.front() {
-            if now.saturating_sub(t) >= umur {
-                antre.pop_front();
-            } else {
-                break;
-            }
-        }
-        if antre.len() >= batas {
-            return false;
-        }
-        antre.push_back(now);
-        true
-    }
-
-    fn tunggu(&self, kunci: &str, batas: usize, umur: i64) -> i64 {
-        let now = chrono::Utc::now().timestamp();
-        let mut peta = self.kejadian.lock().unwrap();
-        let antre = peta.entry(kunci.to_string()).or_default();
-        while let Some(&t) = antre.front() {
-            if now.saturating_sub(t) >= umur {
-                antre.pop_front();
-            } else {
-                break;
-            }
-        }
-        if antre.len() >= batas {
-            (antre[0] + umur - now).max(1)
-        } else {
-            0
-        }
-    }
-}
-
-static PEMBATAS: LazyLock<PembatasAkun> = LazyLock::new(|| PembatasAkun {
-    kejadian: Mutex::new(HashMap::new()),
-});
 
 fn galat_status(status: StatusCode, bidang: &str, pesan: &str) -> (StatusCode, Json<Value>) {
     (
@@ -120,8 +70,14 @@ pub async fn lupa_sandi(
     }
 
     let kunci = format!("tautan:{email}");
-    if !PEMBATAS.boleh(&kunci, 3, 3600) {
-        let menit = (PEMBATAS.tunggu(&kunci, 3, 3600) + 59) / 60;
+    if !pembatas::boleh_dan_hit(&state.db, &kunci, 3, 3600)
+        .await
+        .map_err(galat_server)?
+    {
+        let detik = pembatas::tunggu(&state.db, &kunci)
+            .await
+            .map_err(galat_server)?;
+        let menit = (detik + 59) / 60;
         let pesan = format!(
             "Terlalu banyak permintaan tautan untuk email ini. Coba lagi dalam {menit} menit."
         );
@@ -249,8 +205,13 @@ pub async fn periksa_token(
 
     let ip = ip_pemanggil(&headers);
     let kunci = format!("periksa-token:{ip}");
-    if !PEMBATAS.boleh(&kunci, 20, 60) {
-        let detik = PEMBATAS.tunggu(&kunci, 20, 60);
+    if !pembatas::boleh_dan_hit(&state.db, &kunci, 20, 60)
+        .await
+        .map_err(galat_server)?
+    {
+        let detik = pembatas::tunggu(&state.db, &kunci)
+            .await
+            .map_err(galat_server)?;
         let pesan = format!("Terlalu banyak pemeriksaan tautan. Coba lagi dalam {detik} detik.");
         return Err(galat_status(StatusCode::TOO_MANY_REQUESTS, "token", &pesan));
     }
