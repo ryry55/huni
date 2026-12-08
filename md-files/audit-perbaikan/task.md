@@ -941,3 +941,64 @@ web, perilaku runtime Vercel. Rate limiter lintas-instance tetap
   tiap malam tanpa efek lain. `CRON_SECRET` lama tetap terpasang.
 - shortcut: nilai rahasia pernah melewati chat; rotasi SMTP key Brevo dan
   server key Midtrans dianjurkan setelah produksi stabil.
+
+### Deploy produksi pertama yang benar (8 Des 2026)
+
+- **Rantai perbaikan deploy** (semua ter-commit ke `main`):
+  - `2118bf0`: hapus `--prebuilt` — `vercel build --prebuilt` tidak valid
+    di CLI 68 (hanya `deploy --prebuilt`), dan Build Output API tidak
+    mendukung image container.
+  - `ada9b42`: cloud build + perbaikan Dockerfile — `cargo fetch` gagal
+    karena manifest tanpa target saat hanya `Cargo.toml`/`Cargo.lock`
+    yang tersalin; dibuat dummy `src/main.rs` lalu ditimpa sumber asli.
+  - `846a56e`: deploy dikunci ke project `huni` via `VERCEL_ORG_ID`/
+    `VERCEL_PROJECT_ID` — tanpa itu CLI membuat project baru per deploy;
+    run `47933387176` sempat salah mendeploy ke project `api` (builder
+    Rust, rustc 1.92, galat sqlx 0.9 butuh 1.94).
+- **Insiden `DATABASE_URL=[SENSITIVE]`**: nilai env produksi berisi literal
+  `[SENSITIVE]` — artefak sensor `vercel env pull` yang tersalin saat setup
+  awal. Hash-check menyesatkan (dua nilai sensor identik). Runtime panic
+  `Configuration(RelativeUrlWithoutBase)` di `src/lib.rs:77`. Pelajaran:
+  jangan pernah salin nilai sensitive dari hasil `env pull`; Vercel API
+  menolak decrypt nilai sensitive (`decrypt=true` → null).
+- **Root cause koneksi Supabase**: host `db.*.supabase.co` hanya punya
+  AAAA (IPv6) — runtime Vercel container tidak punya egress IPv6
+  (`NetworkUnreachable` os error 101). Solusi: pooler Supabase
+  `aws-1-ap-southeast-1.pooler.supabase.com` (IPv4, session mode 5432).
+  Region ditemukan lewat geolocate AAAA record (Singapore) + brute-force
+  auth psql lintas 23 region × aws-0/aws-1. Password DB direset pemilik
+  (password lama ditolak); string baru diverifikasi konek: PostgreSQL
+  17.12, 35 tabel di schema public.
+- `27cec11` (redeploy env), `bfc1e5b` (DATABASE_URL pooler): deploy CI
+  `47968560661` hijau — deployment `dpl_D2Akq2WJuu93aW9STmFUjwgYZ4WP`,
+  container 45.62MB iad1, `/api/health` →
+  `{"database":"ok","status":"ok","zona_waktu":"Asia/Jakarta"}`.
+- **Deployment Protection dimatikan**: project sempat `ssoProtection:
+  all_except_custom_domains` (halaman "Protected Deployment" menutup API
+  publik). Direset via API `PATCH /v9/projects/:id` body
+  `{"ssoProtection": null}`. `vercel promote` sukses — domain produksi
+  `https://huni-gibran11.vercel.app` kini publik dan sehat.
+- **Smoke test produksi** (`tests-e2e/smoke-produksi.sh`) menemukan 2 galat:
+  1. Regex zona waktu script hanya cocok untuk JSON `json_encode` PHP
+     (meng-escape `/`); `serde_json` tidak — pemeriksaan gagal pada
+     respons yang benar. Pola diperbaiki `Asia\\?/Jakarta` (keduanya cocok).
+  2. **Gap paritas Laravel nyata**: `SimulasiTanggal` Laravel selalu
+     mengirim `X-Simulasi-Dipakai: true|false` (catatan repo
+     `notes/pembayaran-verifikasi.md`), port Rust hanya mengirim saat demo
+     aktif. `simulasi.rs` diperbaiki + regresi
+     `header_simulasi_dipakai_selalu_dikirim` di `api/tests/skeleton.rs`.
+     Commit `26bc1ad`; smoke test penuh hijau setelah redeploy.
+- shortcut: pooler session mode (5432) dipakai untuk semua koneksi; bila
+  muncul gejala prepared-statement/limit koneksi, naikkan ke transaction
+  mode (6543) — tapi itu menuntut uji prepared statements sqlx ulang.
+- **Uji email end-to-end produksi**: `POST /api/lupa-sandi` 200, tetapi
+  log Vercel mencatat **`525 5.7.1 Unauthorized IP address`** — blocking
+  IP untuk SMTP key Brevo aktif kembali; IP egress Vercel (container,
+  NAT bersama, tidak statis) tidak terdaftar. Solusi di tangan pemilik:
+  Brevo → Settings → Security → Authorized IPs → baris SMTP keys →
+  **Deactivate blocking** (whitelisting IP tidak praktis untuk NAT
+  Vercel; dokumentasi Brevo sendiri memperingatkan kasus containerized
+  workload). Setelah dimatikan, ulangi lupa-sandi dan pastikan log bersih.
+- shortcut: password SMTP pernah dikirim via chat dan ter-redaksi di
+  catatan; nilai di Vercel tetap yang asli (AUTH 235 terverifikasi lebih
+  awal). Rotasi SMTP key dianjurkan setelah produksi stabil.
