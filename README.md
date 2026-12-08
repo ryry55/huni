@@ -63,7 +63,7 @@ password `password` for all (documented demo accounts, see SPEC). Set
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `DATABASE_URL` | yes | PostgreSQL connection string |
+| `DATABASE_URL` | yes | PostgreSQL connection string. Production on Vercel must use the Supabase **IPv4 pooler** (`...pooler.supabase.com:5432`); the `db.*` hosts are IPv6-only and Vercel containers have no IPv6 egress |
 | `APP_KEY` | yes | AES key for encrypted device credentials (`base64:` + 32 bytes) |
 | `HUNI_LAMPIRAN_KUNCI` | production | HMAC key for damage-report photo URLs; empty means 503 |
 | `HUNI_PERCAYA_PROXY` | behind proxy | set to `1` so `X-Forwarded-For` is trusted for login limiting; unset counts every caller as "lokal" |
@@ -106,9 +106,12 @@ suite.
 ## Deploy
 
 CI (`.github/workflows/ci.yml`) is the only gate; `main` requires it green. Deploy
-runs on push to `main` (`.github/workflows/deploy.yml`) with `vercel build --prebuilt`
-from `api/` — the API image is `api/Dockerfile` (Rust build + `postgresql-client` for
-`pg_dump`). Set `VERCEL_TOKEN` to activate deploys; Vercel cron reads `api/vercel.json`:
+runs on push to `main` (`.github/workflows/deploy.yml`): Vercel cloud-builds the API
+container (`api/Dockerfile`, Rust build + `postgresql-client` for `pg_dump`) with
+`vercel deploy --prod --skip-domain`, pinned to the `huni` project, and prints the
+new deployment URL. The production domain only moves after `npx vercel promote
+<url>` — run `tests-e2e/smoke-produksi.sh <url>` first; that script is the promote
+gate. Set `VERCEL_TOKEN` to activate deploys; Vercel cron reads `api/vercel.json`:
 
 | Route | WIB | UTC |
 |---|---|---|

@@ -85,8 +85,11 @@ off; only CI deploys.
   semgrep (security rules + secret detection), then the API smoke script against a
   locally-run Rust build. The 34 CDP scripts need a browser plus the SPA and stay a
   manual/cutover gate. Merge to `main` requires the CI jobs green.
-- **Deploy** (`deploy.yml`): on push to `main`, after the same gate: `vercel build
-  --prebuilt` + `vercel deploy --prod` from CI. No other deploy path exists.
+- **Deploy** (`deploy.yml`): on push to `main`, after the same gate: Vercel cloud
+  builds the API container (`vercel deploy --prod --skip-domain`, pinned to project
+  `huni` via `VERCEL_ORG_ID`/`VERCEL_PROJECT_ID` — prebuilt local builds don't
+  support container images). The production domain only moves on `vercel promote`
+  after `tests-e2e/smoke-produksi.sh` passes. No other deploy path exists.
 - **Weekly:** Dependabot (cargo, npm, actions) + scheduled `cargo audit`.
 - Commit style: conventional (`feat:`, `fix:`, `docs:`). One `task.md` = one PR.
 
