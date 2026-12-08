@@ -1070,3 +1070,39 @@ Perbaikan (pola Dockerfile.vercel Laravel - satu origin, tanpa CORS):
 - Terverifikasi lokal: `cargo test` hijau penuh; image dibangun; container
   uji menjawab `/` 200 HTML, `/api/health` 200 JSON, `/api/hamil-balik` 404
   JSON, `/atur-sandi` 200 HTML.
+
+
+### Penyelesaian deploy: rename `api/` -> `server/` + promote (8 Des 2026)
+
+Deploy pertama SPA-in-container (`b08124b`) gagal dua lapis:
+
+- **VERCEL_TOKEN di GitHub secrets invalid** -> workflow Deploy gagal sebelum
+  membangun apapun. Deploy CI mati sampai pemilik membuat token baru
+  (dashboard Vercel -> Settings -> Tokens -> `gh secret set VERCEL_TOKEN`).
+  Solusi sementara: deploy dari laptop (login CLI `gibranryvan2-4342`).
+- **Deploy lokal dari akar repo: BUILD_FAILED** (`dpl_6SZ2iqdxBvZ...`,
+  `huni-b1ttouxiz`). Image Docker sukses dibangun dan ter-push ke VCR, tapi
+  setelahnya Vercel menjalankan `cargo build --bin akun --quiet --release`
+  di `/vercel/path0` (tanpa Cargo.toml). Root cause: folder `api/` di akar
+  deployment otomatis dibangun Vercel sebagai **serverless functions
+  runtime Rust**; `akun.rs` alfabetis pertama jadi target biner. Deploy lama
+  dari `api/` tak pernah kena karena `api/` adalah root deployment.
+
+Fix (commit `5c2d88a`): rename `api/` -> `server/` (Vercel hanya menganggap
+`api/` dan `public/` istimewa di akar). URL `/api/*` TIDAK berubah — routing
+ada di dalam aplikasi axum. Menyentuh: Dockerfile (COPY path), ci.yml +
+deploy.yml (working-directory, workspaces, path migrations), `.vercelignore`,
+README. Terverifikasi lokal: `cargo test --test skeleton` 8 passed; image
+dibangun; container uji `/` 200 HTML, `/api/health` 200 JSON,
+`/api/hamil-balik` 404 JSON, `/atur-sandi` 200 HTML.
+
+Hasil: deployment `huni-be5odmu8y` (`dpl_9i8GDCGLY...`) READY, smoke test
+`tests-e2e/smoke-produksi.sh` LULUS 9/9 (health, zona waktu, demo mati,
+simulasi tanggal, CORS), promote ke domain produksi sukses.
+`https://huni-gibran11.vercel.app/` kini 200 HTML SPA (title "Huni -
+Sistem Informasi Operasional"), `/api/health` 200 JSON database ok,
+`/api/hamil-balik` 404 JSON, `/atur-sandi` 200 HTML. 404 selesai.
+
+Sisa tindakan pemilik: buat token Vercel baru -> `gh secret set VERCEL_TOKEN
+--repo ryry55/huni` supaya deploy CI hidup lagi (deploy laptop hanya
+sementara).
