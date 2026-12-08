@@ -1045,3 +1045,28 @@ verifikasi nyata, dijalankan terhadap produksi `https://huni-gibran11.vercel.app
 - **Sisa tindakan pemilik** (di luar kode): rotasi password DB, SMTP key Brevo,
   Midtrans server key (semuanya pernah melewati chat); hapus project Vercel
   `api` yang salah buat (`prj_fF6n...`, tidak dipakai deploy mana pun).
+
+### Tanam SPA ke container produksi (8 Des 2026)
+
+Laporan pemilik: `https://huni-gibran11.vercel.app/` menjawab 404. Diagnosis:
+deployment produksi memang hanya API (job deploy hanya `api/`), SPA tidak
+pernah dipublikasikan (README lama: "publishing the SPA is still manual").
+Tautan email `atur-sandi` (HUNI_PUBLIC_URL) ikut 404. Fakta tambahan: domain
+Laravel lama `kos-kosan-rosy.vercel.app` kini juga menjawab API Rust (project
+Vercel sama, deploy Rust menggantikan deployment Laravel 25 Nov) - ciri chrono
+nanodetik di `/api/health`.
+
+Perbaikan (pola Dockerfile.vercel Laravel - satu origin, tanpa CORS):
+
+- `Dockerfile` baru di akar repo: tahap node bangun SPA + tahap rust bangun
+  API, image akhir memuat keduanya; `HUNI_WEB_DIST=/app/web-dist`.
+- `api/src/lib.rs`: `fallback_service(ServeDir + ServeFile index.html)` untuk
+  SPA; tangkap `/api` dan `/api/{*sisa}` ke JSON 404 supaya rute API tak
+  dikenal tidak jatuh ke index.html. Regresi
+  `api_tak_dikenal_tetap_json_404` di `tests/skeleton.rs`.
+- `vercel.json` pindah dari `api/` ke akar (deploy kini dari akar repo);
+  `.vercelignore` baru mengecualikan `md-files`, `tests-e2e`, `api/target`,
+  `**/node_modules`; `deploy.yml` tanpa `working-directory: api`.
+- Terverifikasi lokal: `cargo test` hijau penuh; image dibangun; container
+  uji menjawab `/` 200 HTML, `/api/health` 200 JSON, `/api/hamil-balik` 404
+  JSON, `/atur-sandi` 200 HTML.

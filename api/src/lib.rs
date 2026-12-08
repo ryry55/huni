@@ -3,6 +3,7 @@ use axum::routing::{get, post};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
+use tower_http::services::{ServeDir, ServeFile};
 
 pub mod akun;
 pub mod aturan;
@@ -78,6 +79,12 @@ pub async fn buat_pool(url: &str) -> PgPool {
 }
 
 pub fn router(state: AppState) -> Router {
+    // Produksi menanam SPA di image (Dockerfile akar repo): satu origin,
+    // /api tetap JSON, sisanya jatuh ke berkas statis lalu index.html —
+    // pola yang sama dengan Dockerfile.vercel Laravel. Tanpa env ini
+    // (tes lokal), path non-API tetap 404 seperti sebelumnya.
+    let web_dist = std::env::var("HUNI_WEB_DIST").unwrap_or_else(|_| "/app/web-dist".to_string());
+    let index_html = format!("{web_dist}/index.html");
     Router::new()
         .route("/api/health", get(health::health))
         .route("/api/identitas-kos", get(identitas::tampilkan))
@@ -235,11 +242,28 @@ pub fn router(state: AppState) -> Router {
         .route("/api/ekspor/rekap", get(tunggakan::ekspor_rekap))
         .route("/api/ekspor/tunggakan", get(tunggakan::ekspor_tunggakan))
         .route("/api/ekspor/pembayaran", get(tunggakan::ekspor_pembayaran))
+        // Tangkap /api yang tak cocok dengan rute mana pun supaya tetap
+        // JSON 404, bukan jatuh ke fallback SPA (index.html).
+        .route("/api", axum::routing::any(api_tak_ditemukan))
+        .route("/api/{*sisa}", axum::routing::any(api_tak_ditemukan))
+        .fallback_service(
+            ServeDir::new(web_dist)
+                .append_index_html_on_directories(true)
+                .fallback(ServeFile::new(index_html)),
+        )
         // Laravel `post_max_size = 8M`; default axum 2MB menolak unggahan
         // yang sebenarnya sah (gambar QRIS 2 MB + pembungkus multipart).
         .layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024))
         .layer(axum::middleware::from_fn(simulasi::middleware))
         .with_state(state)
+}
+
+/// 404 JSON untuk path /api yang tidak dikenal (paritas Laravel fallback).
+async fn api_tak_ditemukan() -> impl axum::response::IntoResponse {
+    (
+        axum::http::StatusCode::NOT_FOUND,
+        axum::Json(json!({"message": "Route tidak ditemukan."})),
+    )
 }
 
 /// UserResource parity: `wewenang` is always sent so screens can ask

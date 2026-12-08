@@ -106,12 +106,15 @@ suite.
 ## Deploy
 
 CI (`.github/workflows/ci.yml`) is the only gate; `main` requires it green. Deploy
-runs on push to `main` (`.github/workflows/deploy.yml`): Vercel cloud-builds the API
-container (`api/Dockerfile`, Rust build + `postgresql-client` for `pg_dump`) with
-`vercel deploy --prod --skip-domain`, pinned to the `huni` project, and prints the
-new deployment URL. The production domain only moves after `npx vercel promote
-<url>` — run `tests-e2e/smoke-produksi.sh <url>` first; that script is the promote
-gate. Set `VERCEL_TOKEN` to activate deploys; Vercel cron reads `api/vercel.json`:
+runs on push to `main` (`.github/workflows/deploy.yml`): Vercel cloud-builds the
+**root `Dockerfile`** — one container that embeds the SPA (`/app/web-dist`, served
+by axum's `ServeDir` fallback) and the API — with `vercel deploy --prod
+--skip-domain`, pinned to the `huni` project, and prints the
+new deployment URL. One origin, no CORS, and email links (`HUNI_PUBLIC_URL`)
+point at a domain that serves the SPA too. The production domain only moves
+after `npx vercel promote <url>` — run `tests-e2e/smoke-produksi.sh <url>` first;
+that script is the promote gate. Set `VERCEL_TOKEN` to activate deploys; Vercel
+cron reads the root `vercel.json`:
 
 | Route | WIB | UTC |
 |---|---|---|
@@ -119,10 +122,8 @@ gate. Set `VERCEL_TOKEN` to activate deploys; Vercel cron reads `api/vercel.json
 | `/api/cron/tagihan` | 00:10 | `10 17 * * *` |
 | `/api/cron/backup` | 02:00 | `0 19 * * *` |
 
-The SPA builds with `web/Dockerfile` (Vite → nginx, proxies `/api`). The deploy
-workflow builds that image as a gate, but publishing the SPA is still manual: run
-`docker build -t huni-web ./web` on the target host (the same-origin nginx proxy
-keeps `/api` CORS-free).
+The SPA still builds standalone with `web/Dockerfile` (Vite → nginx, proxies
+`/api`) for local demo use; production no longer needs it.
 
 ## Layout
 

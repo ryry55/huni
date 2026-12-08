@@ -274,3 +274,23 @@ async fn tagihan_index_menolak_penghuni() {
         "Peran Anda tidak berhak mengakses sumber daya ini."
     );
 }
+
+/// Rute /api tak dikenal tetap JSON 404, bukan jatuh ke fallback SPA
+/// (index.html) — paritas fallback Laravel routes/api.php.
+#[tokio::test]
+async fn api_tak_dikenal_tetap_json_404() {
+    let Some(state) = app_dengan_db().await else {
+        eprintln!("DATABASE_URL tidak ada — lewati");
+        return;
+    };
+    let mut app = router(state);
+    let (status, json) = kirim(
+        &mut app,
+        Request::get("/api/hamil-balik")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{json}");
+    assert_eq!(json["message"], "Route tidak ditemukan.");
+}

@@ -6,6 +6,7 @@ description = "Huni API â€” Rust/axum rewrite of the Laravel kos app (walki
 
 [dependencies]
 axum = { version = "0.8", features = ["multipart"] }
+tower-http = { version = "0.6", features = ["fs"] }
 tokio = { version = "1", features = ["full"] }
 sqlx = { version = "0.9", features = ["runtime-tokio", "tls-rustls", "postgres", "chrono", "macros"] }
 serde = { version = "1", features = ["derive"] }

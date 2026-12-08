@@ -41,12 +41,13 @@ jobs:
           fi
           # Container (Dockerfile) hanya bisa dibangun Vercel di cloud build;
           # jalur prebuilt memakai Build Output API dan tidak mendukung image.
+          # Deploy dari AKAR repo: Dockerfile akar menanam SPA di container
+          # (satu origin, /api + halaman dari satu proses).
           # --skip-domain menahan domain produksi sampai smoke test lulus,
           # lalu promote di bawah.
           npx vercel deploy --prod --token "$VERCEL_TOKEN" --yes --skip-domain
           URL_BARU=$(npx vercel ls --token "$VERCEL_TOKEN" | grep -E 'https://.*\.vercel\.app' | head -1)
           echo "Deployment baru: $URL_BARU"
-        working-directory: api
 
   web:
     name: Build image SPA (gerbang)
