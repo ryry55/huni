@@ -1,4 +1,4 @@
-# Deploy container dari akar repo: context hanya perlu web/, api/, dan
+# Deploy container dari akar repo: context hanya perlu web/, server/, dan
 # Dockerfile. Sisanya dibuang supaya upload ke Vercel kecil.
 .git
 .github
@@ -6,5 +6,5 @@ md-files
 tests-e2e
 .env
 **/node_modules
-api/target
+server/target
 web/dist

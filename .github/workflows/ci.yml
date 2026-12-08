@@ -40,17 +40,17 @@ jobs:
           workspaces: api
       - name: Load baseline schema + seed
         run: |
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f api/migrations/0001_baseline.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f server/migrations/0001_baseline.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tests-e2e/seed.sql
       - name: rustfmt
         run: cargo fmt --all -- --check
-        working-directory: api
+        working-directory: server
       - name: clippy
         run: cargo clippy --all-targets -- -D warnings
-        working-directory: api
+        working-directory: server
       - name: test
         run: cargo test
-        working-directory: api
+        working-directory: server
 
   web:
     name: Web (eslint, vitest, build)
@@ -107,10 +107,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
-          workspaces: api
+          workspaces: server
       - name: Load baseline schema + seed
         run: |
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f api/migrations/0001_baseline.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f server/migrations/0001_baseline.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tests-e2e/seed.sql
       - name: Build and run API
         run: |
@@ -118,7 +118,7 @@ jobs:
           PORT=8080 DATABASE_URL="$DATABASE_URL" ./target/release/huni-api &
           for i in $(seq 1 30); do curl -sf http://localhost:8080/api/health >/dev/null && break; sleep 1; done
           curl -sf http://localhost:8080/api/health >/dev/null || (echo "API tidak mau hidup" && exit 1)
-        working-directory: api
+        working-directory: server
       - name: API smoke
         run: node tests-e2e/uji-api-skeleton.mjs
         env:

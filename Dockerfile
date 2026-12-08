@@ -5,7 +5,7 @@
 # halaman dilayani satu proses): tanpa CORS, tanpa dua cold start, tautan
 # email (HUNI_PUBLIC_URL) menunjuk domain yang juga memuat SPA.
 #
-# Deploy Vercel dari AKAR repo (deploy.yml): context memuat api/ dan web/.
+# Deploy Vercel dari AKAR repo (deploy.yml): context memuat server/ dan web/.
 # ---------------------------------------------------------------------------
 
 # --- Tahap 1: bangun SPA -----------------------------------------------------
@@ -21,15 +21,18 @@ COPY web/ ./
 RUN npm run build
 
 # --- Tahap 2: bangun API ------------------------------------------------------
+# Folder sumber bernama server/ (bukan api/): folder api/ di akar deployment
+# otomatis dibangun Vercel sebagai serverless functions runtime Rust, dan
+# gagal karena Cargo.toml tidak ada di akar (deploy #b08124b).
 FROM rust:1.100-bookworm AS build
 
 WORKDIR /app
 # Manifest butuh target agar cargo fetch bisa parsing: dummy file + override.
-COPY api/Cargo.toml api/Cargo.lock ./
+COPY server/Cargo.toml server/Cargo.lock ./
 RUN mkdir -p src && echo 'fn main() {}' > src/main.rs \
     && cargo fetch \
     && rm -rf src
-COPY api/src ./src
+COPY server/src ./src
 RUN touch src/main.rs && cargo build --release
 
 # --- Tahap 3: image akhir ----------------------------------------------------

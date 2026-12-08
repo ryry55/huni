@@ -40,7 +40,7 @@ acceptance.
 docker run -d --name huni-db -p 5433:5432 `
   -e POSTGRES_USER=huni -e POSTGRES_PASSWORD=huni -e POSTGRES_DB=huni_test `
   postgres:16-alpine
-docker cp api/migrations/0001_baseline.sql huni-db:/baseline.sql
+docker cp server/migrations/0001_baseline.sql huni-db:/baseline.sql
 docker cp tests-e2e/seed.sql huni-db:/seed.sql
 docker exec huni-db psql -U huni -d huni_test -v ON_ERROR_STOP=1 -f /baseline.sql
 docker exec huni-db psql -U huni -d huni_test -v ON_ERROR_STOP=1 -f /seed.sql
@@ -129,7 +129,7 @@ The SPA still builds standalone with `web/Dockerfile` (Vite → nginx, proxies
 
 ```
 md-files/            final specs + per-feature task.md (decisions, acceptance)
-api/                 Rust (axum): routes, domain modules, tests, Dockerfile, vercel.json
+server/             Rust (axum): routes, domain modules, tests, Dockerfile
 web/                 Vue 3 SPA (views, komponen, style.css, PWA)
 tests-e2e/           35 CDP browser scripts + _cdp.mjs harness + demo seed
 .github/workflows/   ci.yml (gate), deploy.yml (Vercel), audit.yml (weekly)
