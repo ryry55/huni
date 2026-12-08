@@ -999,6 +999,49 @@ web, perilaku runtime Vercel. Rate limiter lintas-instance tetap
   **Deactivate blocking** (whitelisting IP tidak praktis untuk NAT
   Vercel; dokumentasi Brevo sendiri memperingatkan kasus containerized
   workload). Setelah dimatikan, ulangi lupa-sandi dan pastikan log bersih.
+  **TERATASI audit ulang (8 Des):** email terkirim — lihat bagian audit ulang
+  di bawah.
 - shortcut: password SMTP pernah dikirim via chat dan ter-redaksi di
   catatan; nilai di Vercel tetap yang asli (AUTH 235 terverifikasi lebih
   awal). Rotasi SMTP key dianjurkan setelah produksi stabil.
+
+### Audit ulang 8 Des 2026 (Brevo fixed, region sin1, produksi = `main`)
+
+Audit penuh ulang setelah pemilik menonaktifkan IP blocking Brevo. Semua
+verifikasi nyata, dijalankan terhadap produksi `https://huni-gibran11.vercel.app`.
+
+- **Email produksi terkirim (525 teratasi)**: `POST /api/lupa-sandi` → 200.
+  Log Vercel permintaan baru (requestId `qjh2c`, deployment `8579e55`) hanya
+  level INFO tanpa warning SMTP — kode `email.rs` hanya log warning saat gagal,
+  sukses diam. Percobaan ulang beberapa menit kemudian dibalas **429 rate
+  limit** ("Coba lagi dalam 38 menit") — rate limiter mencatat permintaan
+  pertama benar-benar dieksekusi, bukan sekadar respons sopan. Pemicu: pemilik
+  mematikan Authorized-IP blocking pada SMTP key Brevo.
+- **Region container sin1** (`5b64c3e`): temuan audit — container runtime
+  Vercel default `iad1` (Washington DC) sementara pooler DB Supabase ada di
+  `ap-southeast-1` (Singapura); tiap query membayar round-trip lintas benua.
+  Hobby plan satu region: `"regions": ["sin1"]` di `api/vercel.json`. Boot log
+  deployment baru `huni-bm6uxcyut` mencatat `"region":"sin1"` — terkonfirmasi.
+- **Produksi = `main`**: CI + Deploy hijau untuk `26bc1ad`, `8579e55`, `5b64c3e`.
+  Promote dua tahap: `dpl_HYHU51oXLUPNS6qisUFv5jwMg1ZC` (`8579e55`) lalu
+  `dpl_DwnJfc8dpXkcHp2tNXwCpoPxoRAq` (`5b64c3e`, `huni-bm6uxcyut` — sin1).
+  Smoke gate dijalankan sebelum tiap promote.
+- **Smoke 10/10 LULUS** (`tests-e2e/smoke-produksi.sh`): health + DB ok + zona
+  waktu, tiga akun demo ditolak (401), `X-Simulasi-Dipakai: false`, header
+  simulasi tanggal tidak ada, CORS menolak origin asing. Dijalankan 3× (domain
+  produksi, URL deployment sin1, domain produksi setelah promote `5b64c3e`).
+- **Root `/` di domain Vercel 404 — sesuai rancangan, bukan bug**: hanya API
+  yang dideploy di Vercel. SPA sengaja manual deploy di host target
+  (`docker build -t huni-web ./web`, proxy same-origin nginx → CORS bebas),
+  sesuai README §Deploy; job `web` di CI tetap membangun image sebagai gerbang.
+- **Dokumen basi diperbaiki** (`5b64c3e`): README §Deploy dan `technical.md` §5
+  masih menyebut `vercel build --prebuilt` (sudah dihapus dari workflow) —
+  diperbarui ke alur aktual: cloud build + `--skip-domain` + promote setelah
+  smoke. Tabel env README kini mencatat pooler IPv4 wajib untuk
+  `DATABASE_URL` produksi (host `db.*` IPv6-only, Vercel tanpa egress IPv6).
+- **Cron backup 503 tiap malam (19:00 UTC)**: disengaja — backup S3 dilewati
+  sesuai keputusan (cron kontrak 17:05 & tagihan 17:10 tetap normal, tak ada
+  efek lain).
+- **Sisa tindakan pemilik** (di luar kode): rotasi password DB, SMTP key Brevo,
+  Midtrans server key (semuanya pernah melewati chat); hapus project Vercel
+  `api` yang salah buat (`prj_fF6n...`, tidak dipakai deploy mana pun).
