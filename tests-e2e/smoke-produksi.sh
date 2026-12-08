@@ -66,9 +66,9 @@ lapor '/api/health menyebut database ok' "$(printf '%s' "$badan" | grep -q '"dat
 # container yang salah waktu menghasilkan denda yang salah tanpa satu pun galat.
 #
 # Dicocokkan dengan pola yang menerima `Asia/Jakarta` maupun `Asia\/Jakarta`:
-# json_encode milik PHP meng-escape garis miring secara bawaan, sehingga
-# pencocokan teks biasa akan gagal pada jawaban yang sebenarnya benar.
-lapor '/api/health menyebut zona waktu Asia/Jakarta' "$(printf '%s' "$badan" | grep -qE 'Asia\\\\?/Jakarta' && echo 0 || echo 1)"
+# json_encode milik PHP meng-escape garis miring secara bawaan, sedangkan
+# serde_json tidak, jadi keduanya harus cocok.
+lapor '/api/health menyebut zona waktu Asia/Jakarta' "$(printf '%s' "$badan" | grep -qE 'Asia\\?/Jakarta' && echo 0 || echo 1)"
 
 # --- 2. Akun demo harus mati ----------------------------------------------
 kode_login="$(curl -s -o /tmp/smoke-login.json -w '%{http_code}' --max-time 30 \

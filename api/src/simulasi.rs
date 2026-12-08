@@ -24,12 +24,18 @@ pub(crate) async fn middleware(req: Request, next: Next) -> Response {
         None
     };
     let mut res = TANGGAL.scope(tgl, next.run(req)).await;
-    if tgl.is_some() {
-        res.headers_mut()
-            .insert("x-simulasi-dipakai", HeaderValue::from_static("true"));
-        if let Ok(v) = HeaderValue::from_str(&crate::tagihan::hari_ini_sistem().to_string()) {
-            res.headers_mut().insert("x-tanggal-sistem", v);
-        }
+    // Paritas Laravel: `SimulasiTanggal` SELALU mengirim `X-Simulasi-Dipakai`
+    // dengan nilai true|false — bukan hanya saat simulasi aktif — supaya
+    // klien bisa membedakan "tidak dipakai" dari "tidak tahu".
+    res.headers_mut().insert(
+        "x-simulasi-dipakai",
+        HeaderValue::from_static(if tgl.is_some() { "true" } else { "false" }),
+    );
+    if let (Some(_), Ok(v)) = (
+        tgl,
+        HeaderValue::from_str(&crate::tagihan::hari_ini_sistem().to_string()),
+    ) {
+        res.headers_mut().insert("x-tanggal-sistem", v);
     }
     res
 }

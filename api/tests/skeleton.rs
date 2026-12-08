@@ -124,6 +124,29 @@ async fn alur_masuk_saya_keluar_pemilik() {
 }
 
 #[tokio::test]
+async fn header_simulasi_dipakai_selalu_dikirim() {
+    let Some(state) = app_dengan_db().await else {
+        eprintln!("DATABASE_URL tidak ada — lewati");
+        return;
+    };
+    let app = router(state);
+    let res = app
+        .clone()
+        .oneshot(
+            Request::get("/api/health")
+                .header("x-simulasi-tanggal", "2030-01-01")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    // Paritas Laravel: `X-Simulasi-Dipakai` selalu ada (mode demo mati → false,
+    // dan header X-Tanggal-Sistem tidak boleh ikut).
+    assert_eq!(res.headers()["x-simulasi-dipakai"], "false");
+    assert!(res.headers().get("x-tanggal-sistem").is_none());
+}
+
+#[tokio::test]
 async fn sandi_salah_dan_akun_lain() {
     let Some(state) = app_dengan_db().await else {
         eprintln!("DATABASE_URL tidak ada — lewati");
